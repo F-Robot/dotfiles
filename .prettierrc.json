@@ -1,1 +1,4 @@
-/home/user/.prettierrc.json
+{
+  "semi": false,
+  "singleQuote": true
+}
