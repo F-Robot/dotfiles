@@ -16,7 +16,6 @@ export EDITOR="nvim"
 # FZF
 ## Command
 export FZF_CTRL_T_COMMAND='fd --hidden --color always --type f'
-export FZF_CTRL_R_COMMAND='rg --color always'
 ## Options
 export FZF_CTRL_T_OPTS='--layout reverse --ansi'
 export FZF_CTRL_R_OPTS='--layout reverse --ansi'
@@ -31,3 +30,8 @@ case ":$PATH:" in
   *":$PNPM_HOME:"*) ;;
   *) export PATH="$PNPM_HOME:$PATH" ;;
 esac
+
+export LUAROCKS_CONFIG="$HOME/.config/lua/luarocks-5.1.lua"
+export LUA_PATH="$LUA_PATH;$HOME/.local/lib/lua/share/lua/5.1/?.lua"
+export LUA_PATH="$LUA_PATH;$HOME/.local/lib/lua/share/lua/5.1/?/init.lua"
+export LUA_CPATH="$HOME/.local/lib/lua/lib/lua/5.1/?.so"

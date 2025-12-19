@@ -1,11 +1,11 @@
 # system
-# alias ex="exit"
-# alias cl="clear"
-# alias mk="mkdir -p"
-# alias du="du --max-depth=1 --si"
-# alias mv="mv --interactive --verbose"
-# alias cp="cp --interactive --verbose"
-# alias ln="ln --interactive --verbose"
+alias ex="exit"
+alias cl="clear"
+alias mk="mkdir -p"
+alias du="du --max-depth=1 --si"
+alias mv="mv --interactive --verbose"
+alias cp="cp --interactive --verbose"
+alias ln="ln --interactive --verbose"
 
 # git
 alias ga="git add"
@@ -36,6 +36,8 @@ if command -v lsd &>/dev/null; then
   alias ls="lsd"
 fi
 
+alias ls="lsd"
+
 # lsd
 alias ll='ls -l'
 alias la='ls -a'
@@ -50,9 +52,9 @@ alias pd="pm2 delete"
 alias pr="pm2 restart"
 
 # pnpm for npm (if pnpm exists)
-if command -v pnpm &>/dev/null; then
-	alias npm="pnpm"
-fi
+# if command -v pnpm &>/dev/null; then
+# 	alias npm="pnpm"
+# fi
 
 # npm
 alias ns="npm start"
