@@ -3,9 +3,9 @@ alias ex="exit"
 alias cl="clear"
 alias mk="mkdir -p"
 alias du="du --max-depth=1 --si"
-alias mv="mv --interactive --verbose"
-alias cp="cp --interactive --verbose"
-alias ln="ln --interactive --verbose"
+alias mv="mv -i -v"
+alias cp="cp -i -v"
+alias ln="ln -i -v"
 
 # git
 alias ga="git add"
@@ -25,16 +25,6 @@ alias grs="git restore --staged"
 alias grm="git rm -fr --cached ."
 alias gca="git commit --amend -m"
 alias gac="git add . && git commit -m"
-
-# pip
-alias pi="pip install"
-alias pu="pip uninstall"
-alias pir="pip install -r requirements.txt"
-
-# lsd for ls (if lsd exists)
-if command -v lsd &>/dev/null; then
-  alias ls="lsd"
-fi
 
 alias ls="lsd"
 

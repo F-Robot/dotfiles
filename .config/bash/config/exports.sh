@@ -4,7 +4,7 @@
 export PATH="$HOME/.local/bin:$PATH"
 
 # RIP_GREP
-export RIPGREP_CONFIG_PATH="$HOME/.config/rg/"
+# export RIPGREP_CONFIG_PATH="$HOME/.config/rg/"
 
 # GCC
 export GCC_COLORS='error=01;31:warning=01;35:note=01;36:caret=01;32:locus=01:quote=01'
