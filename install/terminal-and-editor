@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# install/terminal-and-editor: installs the terminal (kitty), the editor (neovim) and the font they use, then
+# links their configuration folders from this repository. macOS (Homebrew) and Debian or Ubuntu (apt).
+#
+#   install/terminal-and-editor --check     says what is there and what it would do; changes nothing
+#   install/terminal-and-editor             does it
+#
+# It is two steps that can also be run alone: the "apps" group of deps/list.tsv, then install/link.
+# The editor fetches its own plugins the first time it is opened; what they need is the "editor" group of the
+# list (the dependency script without --only installs it).
+set -u
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+REPO="$(cd "$HERE/.." && pwd -P)"
+CHECK=""
+case "${1:-}" in
+  --check) CHECK="--check" ;;
+  "") ;;
+  *) echo "unknown argument: $1" >&2; exit 2 ;;
+esac
+case "$(uname -s)" in
+  Darwin) DEPS=("/bin/zsh" "$REPO/deps/dependencies-macos.zsh") ;;
+  Linux)  DEPS=("bash" "$REPO/deps/dependencies-debian.bash") ;;
+  *) echo "this script knows macOS and Debian or Ubuntu only" >&2; exit 2 ;;
+esac
+echo "== the terminal, the editor and the font =="
+# shellcheck disable=SC2086
+"${DEPS[@]}" --only apps $CHECK
+rc=$?
+echo "== their configuration =="
+# shellcheck disable=SC2086
+bash "$HERE/link" $CHECK || rc=1
+if [ -z "$CHECK" ] && [ "$rc" = 0 ]; then
+  echo "Open kitty. Open nvim once and wait: it fetches its plugins and its tools by itself."
+fi
+exit "$rc"

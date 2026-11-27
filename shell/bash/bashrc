@@ -1,0 +1,30 @@
+# shell/bash/bashrc: THE ROOT FILE FOR BASH (3.2, the one macOS ships, and later). The home's ~/.bashrc is a
+# one-line stub that reads this file (the link script writes it); ~/.bash_profile reads ~/.bashrc. First what
+# both shells share, then what is bash's own, then this machine's untracked file.
+# The repository finds its own place: no path of any machine is written here.
+
+DOTFILES="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)"
+export DOTFILES
+DOTFILES_SHELL=bash
+
+. "$DOTFILES/shell/shared/env.sh"
+. "$DOTFILES/shell/shared/path.sh"
+
+# A bash that runs a script stops here: it has the environment and the PATH, and needs no more.
+case $- in
+  *i*) ;;
+  *) return 0 ;;
+esac
+
+. "$DOTFILES/shell/bash/options.sh"
+. "$DOTFILES/shell/shared/aliases.sh"
+. "$DOTFILES/shell/shared/functions.sh"
+. "$DOTFILES/shell/shared/tools.sh"
+. "$DOTFILES/shell/bash/history.sh"
+. "$DOTFILES/shell/bash/completion.sh"
+. "$DOTFILES/shell/bash/aliases.sh"
+
+# This machine's own lines (tokens, a name, an address, a path of this machine). Not in git.
+if [ -r "$DOTFILES/local.sh" ]; then
+  . "$DOTFILES/local.sh"
+fi

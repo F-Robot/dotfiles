@@ -1,0 +1,6 @@
+# shell/zsh/zshenv: read by EVERY zsh, also the ones that run a script. Kept small on purpose: only what a
+# script needs to find the tools. The home's ~/.zshenv is a one-line stub that reads this file.
+
+if [[ -f "$HOME/.cargo/env" ]]; then
+  source "$HOME/.cargo/env"
+fi

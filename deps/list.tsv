@@ -1,0 +1,69 @@
+# deps/list.tsv: THE ONE LIST of what a machine needs. Both scripts read it: dependencies-macos.zsh (Homebrew)
+# and dependencies-debian.bash (apt). Seven fields, separated by ONE TAB; a field that does not apply is "-".
+#
+#   name      what the person reads
+#   group     core | shell | editor | apps | work     (--only takes one or more, with commas)
+#   check     how to tell it is there: a command name (several with | : any one is enough), or
+#             path:<file under the home folder>, font:<part of a font file's name>, odbc:<part of a driver's name>,
+#             py:<a python module that python3 can import>
+#   macos     brew:<formula>  cask:<cask>  npm:<package>  system (comes with macOS)  special:<name>[:<argument>]
+#   debian    apt:<package>[,<package>]  npm:<package>  special:<name>[:<argument>]
+#   need      required | optional     (optional is installed only with --with-optional)
+#   why       one line: who calls it. For the editor, the line of its own health check (nvim +checkhealth, 26 Nov 2026).
+#
+# A "special" is a function special_<name> in EACH script; test/run.sh fails if a script lacks one the list names.
+# The order matters: a row can need the rows above it (npm needs node, node needs nvm).
+
+# ---- core: what everything else is built or fetched with ----
+compiler tools	core	cc	special:xcode_tools	apt:build-essential	required	the editor's parsers are compiled on the machine (health check: "C compiler is installed")
+git	core	git	special:xcode_tools	apt:git	required	every repository; the editor's plugin manager (health check: "git is installed")
+curl	core	curl	system	apt:curl,ca-certificates	required	every installer below; the editor (health check: "curl is installed")
+wget	core	wget	brew:wget	apt:wget	required	the editor's tool installer fetches language servers with it
+unzip	core	unzip	system	apt:unzip	required	the editor's tool installer unpacks with it
+gnupg	core	gpg	brew:gnupg	apt:gnupg	required	signed tags (NPM_CONFIG_SIGN_GIT_TAG); package keys on Debian
+zsh	core	zsh	system	apt:zsh	required	the shell of shell/zsh
+bash completion	core	path:.local/share/bash-completion|path:/usr/share/bash-completion/bash_completion	-	apt:bash-completion	optional	shell/bash/completion.sh reads it where it is
+
+# ---- shell: what the shared aliases, exports and the prompt call ----
+starship	shell	starship	brew:starship	special:starship	required	the prompt of both shells (shell/shared/tools.sh)
+fzf	shell	fzf	brew:fzf	special:fzf	required	ctrl-t and ctrl-r in both shells; the editor's pickers (health check: "fzf is installed")
+lsd	shell	lsd	brew:lsd	apt:lsd	required	the alias ls
+bat	shell	bat|batcat	brew:bat	apt:bat	required	the alias cat
+fd	shell	fd|fdfind	brew:fd	special:fd	required	fzf's file list; the editor (health check: "fd is installed")
+ripgrep	shell	rg	brew:ripgrep	apt:ripgrep	required	the editor's search (health check: "rg is installed")
+trash	shell	trash	system	apt:trash-cli	required	the alias rm; the editor's file tree (health check: "System trash command found")
+git-delta	shell	delta	brew:git-delta	apt:git-delta	required	git's and lazygit's pager (config/git/delta.gitconfig)
+lazygit	shell	lazygit	brew:lazygit	special:lazygit	required	git in the terminal; the editor (health check: "lazygit is installed")
+nvm	shell	path:.nvm/nvm.sh	special:nvm	special:nvm	required	node's version manager (shell/shared/tools.sh)
+node	shell	path:.nvm/versions/node/v24.12.0/bin/node	special:node:v24.12.0	special:node:v24.12.0	required	the pinned node; npm; the editor's language servers
+pm2	shell	pm2	npm:pm2	npm:pm2	optional	the aliases pg, pl, pd, pr
+pnpm	shell	pnpm	npm:pnpm	npm:pnpm	optional	the aliases pn, px
+
+# ---- editor: what neovim with this configuration needs (its own health check, and its tool installer) ----
+tree-sitter	editor	tree-sitter	brew:tree-sitter-cli	npm:tree-sitter-cli	required	health check: "tree-sitter (CLI) is installed": the parsers are built with it
+python 3	editor	python3	brew:python3	apt:python3,python3-venv,python3-pip	required	the editor's tool installer builds python tools in their own environments
+sqlite3	editor	sqlite3	system	apt:sqlite3	required	health check: "SQLite3 is available"
+clipboard	editor	pbcopy|xclip|wl-copy	system	apt:xclip	required	health check: "Clipboard tool found"
+imagemagick	editor	magick|convert	brew:imagemagick	apt:imagemagick	required	health check: 'magick' found: pictures inside the editor
+ghostscript	editor	gs	brew:ghostscript	apt:ghostscript	required	health check: 'gs' found: PDF pages inside the editor; also needed by work that builds PDF files
+prettier	editor	prettier	npm:prettier	npm:prettier	optional	the formatter, also outside the editor
+node provider	editor	neovim-node-host	npm:neovim	npm:neovim	optional	health check warning: Missing "neovim" npm package (an optional provider)
+mermaid	editor	mmdc	npm:@mermaid-js/mermaid-cli	npm:@mermaid-js/mermaid-cli	optional	health check: `mmdc` is required to render Mermaid diagrams
+tectonic	editor	tectonic|pdflatex	brew:tectonic	-	optional	health check: `tectonic` or `pdflatex` is required to render LaTeX math
+
+# ---- apps: the terminal, the editor, the font (install/terminal-and-editor installs this group and links the configs) ----
+kitty	apps	kitty|path:/Applications/kitty.app|path:.local/kitty.app/bin/kitty	cask:kitty	special:kitty	required	the terminal of config/kitty
+neovim	apps	nvim	brew:neovim	special:neovim	required	the editor of config/nvim (LazyVim needs 0.11.2 or later; apt's is older)
+nerd font	apps	font:FiraCodeNerdFont	cask:font-fira-code-nerd-font	special:nerd_font	required	config/kitty/config/fonts.conf names FiraCode Nerd Font; the prompt's and the editor's signs
+
+# ---- work: what the projects on this machine are run with ----
+uv	work	uv	brew:uv	special:uv	required	python projects: it installs python itself and builds each environment
+bun	work	bun	brew:oven-sh/bun/bun	special:bun	required	a JavaScript runtime that some tools' workers run on
+gitleaks	work	gitleaks	brew:gitleaks	apt:gitleaks	required	the secret scan in the repositories' commit hooks
+unixodbc	work	odbcinst	brew:unixodbc	apt:unixodbc,unixodbc-dev	required	database drivers are loaded through it
+sql server driver	work	odbc:ODBC Driver 18	special:msodbcsql	special:msodbcsql	required	Microsoft's ODBC driver 18; its licence is put to the person, never accepted for them
+vercel	work	vercel	npm:vercel	npm:vercel	required	the hosting service's CLI
+claude	work	claude	special:claude	special:claude	required	the assistant's CLI, by its own installer
+
+# ---- an editor row that needs uv, so it stands after it ----
+python provider	editor	pynvim-python|py:pynvim	special:pynvim	apt:python3-pynvim	optional	health check warning: no Python that can `import neovim` (an optional provider; the editor looks for pynvim-python)

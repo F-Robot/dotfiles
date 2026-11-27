@@ -1,0 +1,337 @@
+#!/bin/zsh
+# team: one kitty window for one TEAM of sessions on one folder. Run it N times with N names and N windows stand,
+# each with its own socket, its own sessions and its own number.
+#
+#   team up <name> <folder> [--template <file>]   opens the team's window (the folder and the template are needed
+#                                                 the first time only; later `team up <name>` is enough)
+#   team list                                     the teams known on this machine, their folders, which are open
+#   team down <name>                              closes the team's window (its sessions stay resumable)
+#   team template                                 prints the default template, to copy and change
+#
+# A TEMPLATE says which panes a team has:
+#   pane <session> <role> <model or -> [folder, if not the team's]
+#   layout grid | columns <n>          (the panes are placed row by row)
+#   start <the first words a NEW session is given>     {team} {session} {role} {folder} are filled in
+#   cli <command>                      (the program each pane runs; default: claude)
+#   record <pattern with {id}>         (where that program keeps a session's own record; default: its file under
+#                                       ~/.claude/projects)
+#
+# A team's STATE is outside every repository: ~/.local/state/team/<name>/ (its folder, the template it was made
+# with, its number, one line per session with its id). The first `up` makes an id for each session. A pane does
+# not remember whether it ever started: before each start it LOOKS whether the program's own record of that id
+# exists. If it does, Enter resumes it; if it does not (a first start, or one that died before its first words,
+# as on a new machine before the sign-in), Enter starts a NEW session with the same saved id and the start words.
+# A new machine has no state: the first `up` there makes new ids and new sessions.
+# EACH PANE WAITS FOR ONE KEY, read from the terminal only, never from a pipe (Enter: start or resume, and the
+# pane says which before the key is read; n: a new session under the same name; q: a plain shell): no script can
+# start a second copy of a live session. The program runs as the pane's child: when it ends, the pane says so and
+# shows the keys again.
+# TEAM_KITTY, TEAM_KITTEN and `team _pane <team> <session> --dry-key <keys>` are for the tests only.
+# Each pane's program gets TEAM, TEAM_SESSION, TEAM_ROLE and TEAM_INDEX (1 for the first team made on this
+# machine, 2 for the second...) in its environment, so a project can give each team its own ports.
+# No path of any machine, no session id and no project is written in this file.
+emulate -R zsh
+setopt extended_glob nounset
+SELF="${0:A}"
+STATE_ROOT="${XDG_STATE_HOME:-$HOME/.local/state}/team"
+CACHE="${XDG_CACHE_HOME:-$HOME/.cache}"
+
+die() { print -u2 -- "team: $*"; exit 1 }
+
+kitten_cmd() {   # kitty's remote-control program: on the PATH, else inside the application
+  local k
+  if [[ -n "${TEAM_KITTEN:-}" ]]; then print -r -- "$TEAM_KITTEN"; return 0; fi
+  for k in kitten /Applications/kitty.app/Contents/MacOS/kitten "$HOME/.local/kitty.app/bin/kitten"; do
+    if command -v $k >/dev/null 2>&1; then print -r -- $k; return 0; fi
+  done
+  return 1
+}
+start_kitty() {  # opens ONE new kitty window with the arguments given
+  if [[ -n "${TEAM_KITTY:-}" ]]; then ${=TEAM_KITTY} "$@"
+  elif [[ $OSTYPE == darwin* ]]; then open -na kitty.app --args "$@"
+  else kitty "$@" &!
+  fi
+}
+
+default_template() {
+  cat <<'EOF'
+# A team: a lead, three builders, a reviewer.
+# pane <session> <role> <model or -> [folder, if not the team's]
+pane lead       lead      claude-fable-5-2
+pane builder-1  builder   claude-opus-5-5
+pane builder-2  builder   claude-opus-5-5
+pane builder-3  builder   claude-opus-5-5
+pane reviewer   reviewer  claude-opus-5-5
+layout grid
+start You are {session}, the {role} of team {team}, in {folder}.
+EOF
+}
+
+valid_name() { [[ $1 == [a-z0-9][a-z0-9-]# ]] }
+socket_of() { print -r -- "$CACHE/kitty-team-$1.sock" }
+is_open() {      # $1: team. True if its window answers on its socket.
+  local s k; s="$(socket_of $1)"; k="$(kitten_cmd)" || return 1
+  [[ -S $s || -n "${TEAM_KITTEN:-}" ]] && $k @ --to unix:$s ls >/dev/null 2>&1
+}
+
+# ---- the template, read into arrays ----
+typeset -a P_SESSION P_ROLE P_MODEL P_FOLDER
+RECORD_DEFAULT='~/.claude/projects/*/{id}.jsonl'
+T_LAYOUT=grid; T_COLUMNS=0; T_START=""; T_CLI=claude; T_RECORD="$RECORD_DEFAULT"
+read_template() {   # $1: file. It dies on a line it does not know: nothing is made from a bad template.
+  local line word rest
+  local -a f g
+  P_SESSION=(); P_ROLE=(); P_MODEL=(); P_FOLDER=()
+  T_LAYOUT=grid; T_COLUMNS=0; T_START=""; T_CLI=claude; T_RECORD="$RECORD_DEFAULT"
+  while IFS= read -r line || [[ -n $line ]]; do
+    line="${line%%$'\r'}"
+    [[ $line == \#* || -z "${line// /}" ]] && continue
+    word="${line%%[[:space:]]*}"; rest="${line#$word}"; rest="${rest##[[:space:]]#}"
+    case $word in
+      pane)   f=(${=rest})
+              (( ${#f} >= 3 )) || die "a pane line needs a session, a role and a model: $line"
+              valid_name ${f[1]} || die "a session's name is small letters, digits and -: ${f[1]}"
+              (( ${P_SESSION[(Ie)${f[1]}]} == 0 )) || die "the session ${f[1]} is named twice"
+              P_SESSION+=(${f[1]}); P_ROLE+=(${f[2]}); P_MODEL+=(${f[3]}); P_FOLDER+=("${f[4]:--}") ;;
+      layout) g=(${=rest})
+              case ${g[1]:-} in
+                grid) T_LAYOUT=grid ;;
+                columns) [[ ${g[2]:-} == <1-> ]] || die "layout columns needs a number: $line"; T_LAYOUT=columns; T_COLUMNS=${g[2]} ;;
+                *) die "unknown layout: $line" ;;
+              esac ;;
+      start)  T_START="$rest" ;;
+      cli)    T_CLI="$rest" ;;
+      record) [[ $rest == *'{id}'* ]] || die "a record line needs {id} in it: $line"; T_RECORD="$rest" ;;
+      *)      die "unknown line in the template: $line" ;;
+    esac
+  done <"$1"
+  (( ${#P_SESSION} >= 1 )) || die "the template names no pane"
+}
+pane_folder() {     # $1: pane number; $2: the team's folder. A folder written ~/... is under the home folder.
+  local p="${P_FOLDER[$1]}"
+  if [[ $p == - ]]; then print -r -- "$2"
+  elif [[ $p == '~/'* ]]; then print -r -- "$HOME/${p#\~/}"
+  else print -r -- "$p"; fi
+}
+check_folders() {   # $1: the team's folder. Every pane's folder must be there before anything is made or opened.
+  local i d
+  for (( i = 1; i <= ${#P_SESSION}; i++ )); do
+    d="$(pane_folder $i "$1")"
+    [[ -d $d ]] || die "the folder of the pane ${P_SESSION[$i]} is not there: $d"
+  done
+}
+session_id() {      # $1: team dir, $2: session. Prints the id saved for it.
+  awk -F'\t' -v s="$2" '$1==s{print $2}' "$1/sessions.tsv"
+}
+set_session() {     # $1: team dir, $2: session, $3: id
+  local tmp="$1/sessions.tsv.$$"
+  { [[ -f "$1/sessions.tsv" ]] && awk -F'\t' -v s="$2" '$1!=s' "$1/sessions.tsv"; printf '%s\t%s\n' "$2" "$3"; } >"$tmp"
+  command mv -f "$tmp" "$1/sessions.tsv"
+}
+# record_state <id> <the pane's folder>: prints "here" (the program's own record of the id is under this folder's
+# project: Enter resumes), "elsewhere <its folder's name>" (it exists under ANOTHER folder: it cannot be resumed
+# from here), or "none". The home folder's path is never read as a pattern: only the * of the pattern is one.
+record_state() {
+  local id="$1" folder="$2" pat
+  local -a found
+  if [[ "$T_RECORD" == "$RECORD_DEFAULT" ]]; then
+    # The program files a folder's sessions under the folder's path with its signs turned into dashes. The
+    # record is this folder's when its project's name, read the same way, is this folder's.
+    local want="${folder//[^A-Za-z0-9]/-}" r
+    found=("$HOME"/.claude/projects/*/"$id".jsonl(N))
+    for r in $found; do
+      if [[ "${${r:h:t}//[^A-Za-z0-9]/-}" == "$want" ]]; then print here; return 0; fi
+    done
+    if (( ${#found} )); then print -r -- "elsewhere ${found[1]:h:t}"; else print none; fi
+    return 0
+  fi
+  pat="${T_RECORD//\{id\}/$id}"
+  [[ $pat == '~/'* ]] && pat="${(b)HOME}/${pat#\~/}"
+  found=(${~pat}(N))
+  if (( ${#found} )); then print here; else print none; fi
+}
+new_id() { command uuidgen | tr '[:upper:]' '[:lower:]' }
+
+# ---- team up ----
+cmd_up() {
+  local name="${1:-}" folder="" template="" dir s k cols n i c idx row col rows_in_col bias
+  [[ -n $name ]] || die "say: team up <name> <folder>"
+  valid_name $name || die "a team's name is small letters, digits and -: $name"
+  shift
+  while (( $# )); do
+    case $1 in
+      --template) template="${2:-}"; shift ;;
+      -*) die "unknown option: $1" ;;
+      *) folder="$1" ;;
+    esac
+    shift
+  done
+  dir="$STATE_ROOT/$name"
+  if [[ ! -d $dir ]]; then
+    [[ -n $folder ]] || die "the team $name is new: say its folder (team up $name <folder>)"
+    [[ -d $folder ]] || die "no such folder: $folder"
+    folder="${folder:A}"
+    [[ -z $template || -r $template ]] || die "no such template: $template"
+    # The template is read, and every pane's folder looked at, BEFORE anything is made: a refused template
+    # leaves no state behind and takes no number.
+    if [[ -n $template ]]; then read_template "$template"; else read_template =(default_template); fi
+    check_folders "$folder"
+    command mkdir -p "$dir"
+    print -r -- "$folder" >"$dir/folder"
+    if [[ -n $template ]]; then command cp "$template" "$dir/template"; else default_template >"$dir/template"; fi
+    # the team's number: one more than the largest on this machine
+    idx=0
+    for i in "$STATE_ROOT"/*/index(N); do (( $(<$i) > idx )) && idx=$(<$i); done
+    print -r -- $(( idx + 1 )) >"$dir/index"
+    : >"$dir/sessions.tsv"
+    for s in $P_SESSION; do set_session "$dir" $s "$(new_id)"; done
+  else
+    [[ -z $template ]] || die "the team $name exists with its own template ($dir/template); a new template needs a new team"
+    read_template "$dir/template"
+    folder="$(<"$dir/folder")"
+    [[ -d $folder ]] || die "the team's folder is gone: $folder"
+    check_folders "$folder"
+    # a pane added to the template by hand since the first `up` gets its id now
+    for s in $P_SESSION; do [[ -n "$(session_id "$dir" $s)" ]] || set_session "$dir" $s "$(new_id)"; done
+  fi
+  k="$(kitten_cmd)" || die "kitty's kitten is not found (install kitty first)"
+  s="$(socket_of $name)"
+  if is_open $name; then die "the window of team $name is already open (socket $s). Close it first, or: team down $name"; fi
+  command mkdir -p "$CACHE"; [[ -e $s ]] && command rm -f "$s"
+
+  n=${#P_SESSION}
+  if [[ $T_LAYOUT == columns ]]; then cols=$T_COLUMNS; else cols=1; while (( cols * cols < n )); do (( cols++ )); done; fi
+  (( cols > n )) && cols=$n
+
+  # The first pane comes with the window; the splits layout is asked for here, whatever kitty.conf says.
+  start_kitty -o allow_remote_control=socket-only -o enabled_layouts=splits,stack --listen-on "unix:$s" \
+    --title "$name" --directory "$(pane_folder 1 "$folder")" "$SELF" _pane "$name" "${P_SESSION[1]}"
+  i=0
+  until $k @ --to "unix:$s" ls >/dev/null 2>&1; do
+    (( i++ > 80 )) && die "kitty did not answer on $s"
+    sleep 0.25
+  done
+  $k @ --to "unix:$s" set-window-title --match id:1 "${P_SESSION[1]}" >/dev/null
+
+  # Pane p (counted from 1, row by row) sits in row (p-1)/cols and column (p-1)%cols. kitty numbers its panes
+  # in the order they are made, so the pane made j-th has the id j: ID[p] remembers it.
+  typeset -A ID; ID[1]=1; idx=1
+  # the first row: each new pane takes, from the pane at its left, the share of the columns still to come
+  for (( c = 2; c <= cols; c++ )); do
+    (( idx++ )); ID[$c]=$idx
+    bias=$(( 100 * (cols - c + 1) / (cols - c + 2) ))
+    launch_pane $k "$s" ${ID[$((c-1))]} vsplit $bias $c "$name" "$folder"
+  done
+  # the rows below: each new pane takes, from the pane above it, the share of the rows still to come
+  for (( i = cols + 1; i <= n; i++ )); do
+    (( idx++ )); ID[$i]=$idx
+    row=$(( (i - 1) / cols )); col=$(( (i - 1) % cols ))
+    rows_in_col=$(( (n - col - 1) / cols + 1 ))
+    bias=$(( 100 * (rows_in_col - row) / (rows_in_col - row + 1) ))
+    launch_pane $k "$s" ${ID[$((i-cols))]} hsplit $bias $i "$name" "$folder"
+  done
+  $k @ --to "unix:$s" focus-window --match id:1 >/dev/null
+  print -r -- "team $name: $n panes on $folder (number $(<"$dir/index"), socket $s)"
+}
+launch_pane() {     # kitten, socket, the id of the pane to split, vsplit|hsplit, bias, pane number, team, folder
+  $1 @ --to "unix:$2" launch --next-to=id:$3 --location=$4 --bias=$5 --keep-focus --title "${P_SESSION[$6]}" \
+    --cwd "$(pane_folder $6 "$8")" "$SELF" _pane "$7" "${P_SESSION[$6]}" >/dev/null
+}
+
+# ---- one pane: say what Enter will do, wait for one key, run the program as a child, then the keys again ----
+cmd_pane() {
+  local name="${1:-}" session="${2:-}" dry=0 dir folder p role model id where key start code
+  local -a keys run
+  if [[ "${3:-}" == --dry-key ]]; then dry=1; keys=(${(s:,:)${4:-}}); fi
+  dir="$STATE_ROOT/$name"
+  [[ -d $dir ]] || die "no such team: $name"
+  read_template "$dir/template"
+  p=${P_SESSION[(Ie)$session]}
+  (( p )) || { print "unknown session of team $name: '$session' (${(j:, :)P_SESSION})"; (( dry )) && exit 1; exec zsh -i }
+  role=${P_ROLE[$p]}; model=${P_MODEL[$p]}; folder="$(pane_folder $p "$(<"$dir/folder")")"
+  export TEAM="$name" TEAM_SESSION="$name-$session" TEAM_ROLE="$role" TEAM_INDEX="$(<"$dir/index")"
+  if (( ! dry )); then
+    # The key is read from the TERMINAL, never from a pipe: with no terminal nothing starts.
+    [[ -t 0 && -t 1 ]] || { print -u2 "team: no terminal here; not starting $TEAM_SESSION."; exit 1 }
+    cd "$folder" || { print "no such folder: $folder"; exec zsh -i }
+    trap : INT      # an interrupt meant for the program must not end the pane; the program still gets its own
+  fi
+  while true; do
+    id="$(session_id "$dir" $session)"
+    [[ -n $id ]] || { id="$(new_id)"; set_session "$dir" $session $id }
+    # Looked at NOW, not remembered: where is the program's own record of this id?
+    where="$(record_state $id "$folder")"
+    if (( dry )); then
+      (( ${#keys} )) || exit 0
+      key="${keys[1]}"; shift keys
+      [[ $key == enter ]] && key=$'\n'
+    else
+      print -P "%B$TEAM_SESSION%b  ·  $role  ·  ${folder:t}  ·  model ${model/#-/default}"
+      case $where in
+        here)        print "Its conversation exists. Close any other window of $TEAM_SESSION first. Enter: RESUME it here · n: a NEW session under this name · q: a plain shell" ;;
+        elsewhere*)  print "Its conversation exists, but under ANOTHER folder (${where#elsewhere }), so it cannot be resumed from here. n: a NEW session under this name · q: a plain shell" ;;
+        *)           print "No conversation yet under its id. Enter: START $TEAM_SESSION as a new session · n: the same, under a new id · q: a plain shell" ;;
+      esac
+      key=""
+      read -k1 key || { print -u2 "team: no key could be read; not starting $TEAM_SESSION."; exit 1 }
+      print
+    fi
+    case $key in
+      q) (( dry )) && { print "would run: zsh -i"; exit 0 }; exec zsh -i ;;
+      n) id="$(new_id)"; set_session "$dir" $session $id; where=none ;;
+      $'\n'|$'\r')
+         if [[ $where == elsewhere* ]]; then
+           if (( dry )); then print -r -- "would not start: the conversation of $id exists under another folder (${where#elsewhere })"
+           else print "Nothing started: n makes a new session under this name, q gives a shell."; fi
+           continue
+         fi ;;
+      *) (( dry )) || print "Enter, n or q."; continue ;;
+    esac
+    run=(${=T_CLI})
+    if [[ $where == here ]]; then
+      run+=(--resume $id)
+      [[ $model != - ]] && run+=(--model $model)
+    else
+      start="${T_START//\{team\}/$name}"; start="${start//\{session\}/$TEAM_SESSION}"; start="${start//\{role\}/$role}"; start="${start//\{folder\}/$folder}"
+      run+=(--session-id $id --name $TEAM_SESSION)
+      [[ $model != - ]] && run+=(--model $model)
+      [[ -n $start ]] && run+=("$start")
+    fi
+    if (( dry )); then
+      print -r -- "would run: ${(q-)run[@]}"
+      print -r -- "with: TEAM=$TEAM TEAM_SESSION=$TEAM_SESSION TEAM_ROLE=$TEAM_ROLE TEAM_INDEX=$TEAM_INDEX in $folder"
+      continue
+    fi
+    # The program is the pane's CHILD, not its replacement: when it ends (a resume that failed, a first start
+    # that died before the sign-in, or a plain exit), the pane is still here and shows the keys again.
+    "${run[@]}"; code=$?
+    print
+    print "$TEAM_SESSION ended (exit code $code)."
+  done
+}
+
+cmd_list() {
+  local d n
+  for d in "$STATE_ROOT"/*(N/); do
+    n="${d:t}"
+    printf '%-14s number %-2s %-6s %s  (%s sessions)\n' "$n" "$(<"$d/index")" "$(is_open $n && print open || print closed)" "$(<"$d/folder")" "$(awk 'END{print NR}' "$d/sessions.tsv")"
+  done
+}
+cmd_down() {
+  local name="${1:-}" k s
+  [[ -n $name && -d "$STATE_ROOT/$name" ]] || die "no such team: ${name:-(no name)}"
+  is_open $name || { print "team $name: its window is not open"; return 0 }
+  k="$(kitten_cmd)"; s="$(socket_of $name)"
+  $k @ --to "unix:$s" close-window --match all >/dev/null 2>&1 || true
+  print "team $name: window closed; its sessions stay resumable (team up $name)"
+}
+
+case "${1:-}" in
+  up) shift; cmd_up "$@" ;;
+  list) cmd_list ;;
+  down) shift; cmd_down "$@" ;;
+  template) default_template ;;
+  _pane) shift; cmd_pane "$@" ;;
+  -h|--help|"") sed -n '2,31p' "$SELF" | sed 's/^# \{0,1\}//' ;;
+  *) die "unknown command: $1 (up, list, down, template)" ;;
+esac

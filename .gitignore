@@ -1,1 +1,5 @@
 node_modules/
+
+# This machine and this person only: never in git.
+/local.sh
+/config/git/local.gitconfig

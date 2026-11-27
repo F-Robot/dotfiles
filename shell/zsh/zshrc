@@ -1,0 +1,24 @@
+# shell/zsh/zshrc: THE ROOT FILE FOR ZSH. The home's ~/.zshrc is a one-line stub that reads this file (the link
+# script writes it). First what both shells share, then what is zsh's own, then this machine's untracked file.
+# The repository finds its own place: no path of any machine is written here.
+
+export DOTFILES="${${(%):-%x}:A:h:h:h}"   # this file, links resolved, three folders up
+DOTFILES_SHELL=zsh
+
+typeset -gU path fpath cdpath             # no folder twice in the PATH
+
+source "$DOTFILES/shell/shared/env.sh"
+source "$DOTFILES/shell/shared/path.sh"
+source "$DOTFILES/shell/zsh/options.zsh"
+source "$DOTFILES/shell/shared/aliases.sh"
+source "$DOTFILES/shell/shared/functions.sh"
+source "$DOTFILES/shell/shared/tools.sh"
+source "$DOTFILES/shell/zsh/history.zsh"
+source "$DOTFILES/shell/zsh/completion.zsh"
+source "$DOTFILES/shell/zsh/plugins.zsh"
+source "$DOTFILES/shell/zsh/aliases.zsh"
+
+# This machine's own lines (tokens, a name, an address, a path of this machine). Not in git.
+if [[ -r "$DOTFILES/local.sh" ]]; then
+  source "$DOTFILES/local.sh"
+fi

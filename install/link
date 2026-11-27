@@ -1,0 +1,262 @@
+#!/usr/bin/env bash
+# install/link: puts this repository in charge of a home folder. Works on macOS (bash 3.2) and on Debian.
+#
+#   install/link --check      says what it WOULD do; changes nothing
+#   install/link              does it
+#   install/link --undo       THE WAY BACK: reverses every run, step by step (add --check to see it first)
+#   options: --home <folder> (another home folder: the test)   --no-plugins (do not fetch the zsh plugins)
+#
+# What it does:
+#   1. the home's start files (.zshrc, .zshenv, .bashrc, .bash_profile, .profile) become two-line stubs that read
+#      this repository's root files;
+#   2. ~/.config/kitty, nvim, git, lazygit, less and starship.toml become links into config/; ~/.local/bin/team
+#      becomes a link to bin/team;
+#   3. git's name and email are copied from the old ~/.config/git/config into config/git/local.gitconfig
+#      (untracked, inside the repository), without being shown;
+#   4. the four zsh plugins are fetched at the commits of install/zsh-plugins.tsv.
+#
+# IT NEVER DELETES OR OVERWRITES ANYTHING OF YOURS. A file, a folder OR A LINK that is in the way is MOVED beside
+# itself as <name>.before-dotfiles-<date and time>. Only two things are ever rewritten in place, because this
+# script made them: a stub that is EXACTLY its two lines, and a link into another copy of this repository. A stub
+# with a line added under it is yours again: it is moved aside whole.
+# Every run writes down each step it took (~/.local/state/dotfiles/link-<date and time>.tsv), and --undo reverses
+# exactly those steps, last first, for EVERY recorded run, the newest first: what a run made is removed, what it
+# moved aside is put back. After the runs and one --undo the home folder is as it was before the first run.
+# If, at an undo, something of yours stands where a stub or a link of the run was (a stub with a line added, a
+# link pointed elsewhere, a folder), it is moved beside as <name>.after-dotfiles-<date and time>, never removed.
+set -u
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+REPO="$(cd "$HERE/.." && pwd -P)"
+CHECK=0; TARGET="$HOME"; PLUGINS=1; UNDO=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --check) CHECK=1 ;;
+    --undo) UNDO=1 ;;
+    --home) TARGET="$2"; shift ;;
+    --no-plugins) PLUGINS=0 ;;
+    -h|--help) sed -n '2,26p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *) echo "unknown argument: $1" >&2; exit 2 ;;
+  esac
+  shift
+done
+[ -d "$TARGET" ] || { echo "no such home folder: $TARGET" >&2; exit 2; }
+TARGET="$(cd "$TARGET" && pwd -P)"
+STAMP="$(date +%Y%m%d-%H%M%S)"
+MARK="# made by the dotfiles' install/link: edit the repository, not this file"
+STATE="$TARGET/.local/state/dotfiles"
+REC="$STATE/link-$STAMP.tsv"
+TAB="$(printf '\t')"
+changes=0; opened=0
+say() { printf '%s\n' "$*"; }
+show() { printf '%s' "${1/#$TARGET/~}"; }
+is_own_stub() {   # exactly the two lines this script writes, and nothing more
+  [ -f "$1" ] && [ ! -L "$1" ] && [ "$(awk 'END{print NR}' "$1")" = 2 ] && [ "$(sed -n '1p' "$1")" = "$MARK" ]
+}
+write_stub() { printf '%s\n%s\n' "$MARK" "$2" >"$1"; }
+
+# ================= --undo: every recorded run, reversed, the newest first =================
+if [ "$UNDO" = 1 ]; then
+  runs="$(ls "$STATE"/link-*.tsv 2>/dev/null | sort -r)"
+  if [ -z "$runs" ]; then say "no run of install/link is recorded in $(show "$TARGET"): nothing to undo"; exit 0; fi
+  un() {            # $1: what, in words; the rest: the command
+    local what="$1"; shift; changes=$((changes+1))
+    if [ "$CHECK" = 1 ]; then say "WOULD  $what"; else "$@" && say "done   $what"; fi
+  }
+  relink() { rm "$1" && ln -s "$2" "$1"; }
+  gone="|"          # with --check nothing is removed: the paths a step WOULD have removed are remembered here
+  there() {         # is something at this path (counting what an earlier step of this undo would have removed)?
+    if [ ! -e "$1" ] && [ ! -L "$1" ]; then return 1; fi
+    case "$gone" in *"|$1|"*) return 1 ;; esac
+    return 0
+  }
+  keep_beside() {   # something of YOURS now stands where this run's stub or link was: moved beside, never removed
+    local to="$1.after-dotfiles-$STAMP"
+    un "move $(show "$1") beside as $(basename "$to") (it is yours: not what the run made there, or changed since)" mv "$1" "$to"
+    if [ "$CHECK" = 1 ]; then gone="$gone$1|"; fi
+  }
+  nruns=0
+  while IFS= read -r last <&3; do      # a path may hold a space: one run a line, read on its own channel
+    nruns=$((nruns+1))
+    if [ "$CHECK" = 1 ] && [ "$nruns" -gt 1 ]; then
+      # A check changes nothing, so it cannot show an older run's steps truly (they depend on the newer run's
+      # being reversed first): it names the run and its size.
+      say "then the run of $(basename "$last" .tsv | sed 's/^link-//') would be reversed too ($(awk 'END{print NR-1}' "$last") steps)"
+      continue
+    fi
+    say "undoing the run of $(basename "$last" .tsv | sed 's/^link-//')"
+    steps="$(mktemp "${TMPDIR:-/tmp}/dotfiles-undo.XXXXXX")"
+    awk '{l[NR]=$0} END{for(i=NR;i>=1;i--) print l[i]}' "$last" >"$steps"
+    if [ "$CHECK" = 0 ]; then rm -f "$last"; fi      # its own record, read whole above; gone before its folder is
+    while IFS="$TAB" read -r kind a b; do
+      case "$kind" in
+        # What the run made is removed ONLY while it is still what the run made: a link that still points where
+        # the run pointed it, a stub that is still exactly its two lines. Anything else at that place is yours
+        # (a line added, a link pointed elsewhere, a folder made since): it is not touched here.
+        link)    if [ -L "$a" ] && { [ -z "$b" ] || [ "$(readlink "$a")" = "$b" ]; }; then
+                   un "remove the link $(show "$a") (this run made it)" rm "$a"; if [ "$CHECK" = 1 ]; then gone="$gone$a|"; fi
+                 fi ;;
+        stub)    if is_own_stub "$a"; then un "remove the stub $(show "$a") (this run wrote it)" rm "$a"; if [ "$CHECK" = 1 ]; then gone="$gone$a|"; fi; fi ;;
+        # What the run moved aside is put back. If something of yours stands in its place by now, that is moved
+        # beside first (never removed), so both are kept.
+        moved)   if [ ! -e "$b" ] && [ ! -L "$b" ]; then say "SKIP   $(basename "$b") is gone: nothing to put back at $(show "$a")"
+                 else
+                   if there "$a"; then keep_beside "$a"; fi
+                   un "put $(show "$a") back" mv "$b" "$a"
+                 fi ;;
+        repoint-stub) if is_own_stub "$a"; then un "point the stub $(show "$a") back where it pointed" write_stub "$a" "$b"
+                 else say "SKIP   $(show "$a") is no longer this script's two-line stub: left as it is"; fi ;;
+        repoint-link) if [ -L "$a" ]; then un "point the link $(show "$a") back at $b" relink "$a" "$b"
+                 else say "SKIP   $(show "$a") is no longer a link: left as it is"; fi ;;
+        plugin)  case "$a" in
+                   "$TARGET"/.local/share/zsh/plugins/?*) if [ -d "$a" ]; then un "remove the zsh plugin $(basename "$a") (this run fetched it)" rm -rf "${a:?}"; fi ;;
+                 esac ;;
+        dir)     if [ "$CHECK" = 1 ]; then
+                   if [ -d "$a" ]; then changes=$((changes+1)); say "WOULD  remove the folder $(show "$a") if it is empty by then (this run made it)"; fi
+                 elif [ -d "$a" ] && [ -z "$(ls -A "$a" 2>/dev/null)" ]; then un "remove the empty folder $(show "$a") (this run made it)" rmdir "$a"; fi ;;
+      esac
+    done <"$steps"
+    rm -f "$steps"
+  done 3<<EOF
+$runs
+EOF
+  if [ "$CHECK" = 1 ]; then say "SUMMARY (check): $nruns run(s) recorded; $changes step(s) of the newest would be reversed. Nothing was changed."
+  else say "SUMMARY: $nruns run(s) reversed, $changes step(s). Open a new terminal."; fi
+  exit 0
+fi
+
+# ================= the run =================
+rec() {             # one step into the record: kind, path, [more]
+  if [ "$#" = 3 ]; then printf '%s\t%s\t%s\n' "$1" "$2" "$3" >>"$REC"; else printf '%s\t%s\n' "$1" "$2" >>"$REC"; fi
+}
+open_record() {     # the record is made at the first real step; the folders made for it are its first lines
+  local d made=""
+  if [ "$opened" = 1 ]; then return 0; fi
+  for d in "$TARGET/.local" "$TARGET/.local/state" "$STATE"; do
+    if [ ! -d "$d" ]; then mkdir "$d"; made="$made$d
+"; fi
+  done
+  printf 'home\t%s\n' "$TARGET" >"$REC"
+  printf '%s' "$made" | while IFS= read -r d; do if [ -n "$d" ]; then rec dir "$d"; fi; done
+  opened=1
+}
+doing() {           # $1: the step, in words. True if it is to be done now (and the record is open); with --check it only says.
+  changes=$((changes+1))
+  if [ "$CHECK" = 1 ]; then say "WOULD  $1"; return 1; fi
+  open_record; return 0
+}
+make_dir() {        # a folder and the folders above it that are missing: each one made is written down
+  local d="$1" w
+  if [ -d "$d" ]; then return 0; fi
+  make_dir "$(dirname "$d")"
+  w="make the folder $(show "$d")"
+  if doing "$w"; then mkdir "$d" && rec dir "$d" && say "done   $w"; fi
+}
+aside() {           # what is in the way (a file, a folder or a link) is moved beside itself: never deleted
+  local f="$1" to="$1.before-dotfiles-$STAMP" w
+  w="move $(show "$f") aside as $(basename "$to")"
+  if doing "$w"; then mv "$f" "$to" && rec moved "$f" "$to" && say "done   $w"; fi
+}
+
+# ---- 1. the start files ----
+stub() {            # $1: the file in the home folder; $2: its one line
+  local f="$TARGET/$1" line="$2" old w
+  if is_own_stub "$f"; then
+    old="$(sed -n '2p' "$f")"
+    if [ "$old" = "$line" ]; then say "ok     $(show "$f") reads the repository"; return 0; fi
+    # exactly this script's stub, written for ANOTHER copy of the repository: rewritten in place, and written down
+    w="point $(show "$f") at this copy of the repository"
+    if doing "$w"; then write_stub "$f" "$line" && rec repoint-stub "$f" "$old" && say "done   $w"; fi
+    return 0
+  fi
+  if [ -e "$f" ] || [ -L "$f" ]; then
+    if [ -f "$f" ] && [ ! -L "$f" ] && [ "$(sed -n '1p' "$f")" = "$MARK" ]; then
+      say "NOTE   $(show "$f") is a stub with lines added under it: it is moved aside WHOLE; move those lines into local.sh"
+    fi
+    aside "$f"
+  fi
+  w="write $(show "$f")"
+  if doing "$w"; then write_stub "$f" "$line" && rec stub "$f" && say "done   $w"; fi
+}
+stub .zshenv "source \"$REPO/shell/zsh/zshenv\""
+stub .zshrc "source \"$REPO/shell/zsh/zshrc\""
+stub .bashrc ". \"$REPO/shell/bash/bashrc\""
+stub .bash_profile 'if [ -f "$HOME/.bashrc" ]; then . "$HOME/.bashrc"; fi'
+stub .profile 'if [ -f "$HOME/.cargo/env" ]; then . "$HOME/.cargo/env"; fi'
+
+# ---- 3 (before 2). git's name and email: copied from the old config into the untracked local file ----
+keep_git_user() {
+  local old="$1" k v out="$REPO/config/git/local.gitconfig"
+  : >"$out"; chmod 600 "$out"
+  for k in user.name user.email user.signingkey; do
+    v="$(git config --file "$old" --get "$k" 2>/dev/null || true)"
+    if [ -n "$v" ]; then git config --file "$out" "$k" "$v"; fi
+  done
+}
+OLDGIT="$TARGET/.config/git/config"
+if [ "$TARGET" = "$(cd "$HOME" && pwd -P)" ] && [ ! -e "$REPO/config/git/local.gitconfig" ] && [ -f "$OLDGIT" ] \
+   && [ "$(cd "$(dirname "$OLDGIT")" && pwd -P)" != "$REPO/config/git" ] && git config --file "$OLDGIT" --get-regexp '^user\.' >/dev/null 2>&1; then
+  w="copy git's name and email from $(show "$OLDGIT") into config/git/local.gitconfig (untracked, in the repository; not shown; --undo leaves it)"
+  if doing "$w"; then keep_git_user "$OLDGIT" && say "done   $w"; fi
+fi
+
+# ---- 2. the links ----
+link() {            # $1: the place in the home folder; $2: the path inside the repository
+  local at="$TARGET/$1" rel="$2" to="$REPO/$2" cur root w
+  if [ ! -e "$to" ]; then say "SKIP   $rel is not in the repository"; return 0; fi
+  if [ -L "$at" ]; then
+    cur="$(readlink "$at")"
+    if [ "$cur" = "$to" ]; then say "ok     $(show "$at") is linked"; return 0; fi
+    root="${cur%/$rel}"
+    if [ "$root" != "$cur" ] && [ -f "$root/install/link" ]; then
+      # a link this script made into ANOTHER copy of this repository: pointed here in place, and written down
+      w="point the link $(show "$at") at this copy of the repository (it pointed at $cur)"
+      if doing "$w"; then rm "$at" && ln -s "$to" "$at" && rec repoint-link "$at" "$cur" && say "done   $w"; fi
+      return 0
+    fi
+    aside "$at"       # a link of yours: moved aside like a file, so --undo puts it back
+  elif [ -e "$at" ]; then aside "$at"; fi
+  make_dir "$(dirname "$at")"
+  w="link $(show "$at") to $rel"
+  if doing "$w"; then ln -s "$to" "$at" && rec link "$at" "$to" && say "done   $w"; fi
+}
+link .config/kitty config/kitty
+link .config/nvim config/nvim
+link .config/git config/git
+link .config/lazygit config/lazygit
+link .config/less config/less
+link .config/starship.toml config/starship.toml
+link .local/bin/team bin/team
+# A link left by the old layout that points at a folder that is gone: moved aside too, never removed.
+if [ -L "$TARGET/.config/bash" ] && [ ! -e "$TARGET/.config/bash" ]; then
+  say "NOTE   $(show "$TARGET/.config/bash") is a link to a folder that is gone ($(readlink "$TARGET/.config/bash"))"
+  aside "$TARGET/.config/bash"
+fi
+
+# ---- 4. the zsh plugins ----
+fetch_plugin() { git clone --quiet "https://github.com/$2.git" "$1" && git -C "$1" checkout --quiet "$3"; }
+if [ "$PLUGINS" = 1 ]; then
+  PDIR="$TARGET/.local/share/zsh/plugins"
+  while IFS="$TAB" read -r name repo commit; do
+    case "$name" in ''|\#*) continue ;; esac
+    if [ -d "$PDIR/$name" ]; then say "ok     the zsh plugin $name is there"; continue; fi
+    make_dir "$PDIR"
+    w="fetch the zsh plugin $name ($repo at ${commit:0:7})"
+    if doing "$w"; then fetch_plugin "$PDIR/$name" "$repo" "$commit" && rec plugin "$PDIR/$name" && say "done   $w"; fi
+  done <"$HERE/zsh-plugins.tsv"
+fi
+
+# A file that lies in the repository's folder and that git neither tracks nor ignores (one left by an older
+# layout, for one): it is named, never touched. The test reads such a file too, as git would add it.
+if git -C "$REPO" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+  git -C "$REPO" ls-files --others --exclude-standard 2>/dev/null | awk 'NR<=10' | while IFS= read -r left; do
+    say "NOTE   $left lies in the repository's folder and git does not track it: move it out, or add it"
+  done
+fi
+if [ ! -e "$REPO/local.sh" ]; then
+  say "NOTE   there is no local.sh yet: copy shell/local.example.sh to local.sh and put this machine's tokens there"
+fi
+if [ "$CHECK" = 1 ]; then say "SUMMARY (check): $changes change(s) would be made. Nothing was changed."
+else
+  say "SUMMARY: $changes change(s) made. Open a new terminal to use them."
+  if [ "$opened" = 1 ]; then say "       The way back: install/link --undo   (the steps are written in $(show "$REC"))"; fi
+fi

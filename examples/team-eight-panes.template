@@ -1,0 +1,17 @@
+# The eight-pane window in use since November 2026, written as a team template: two leads, four builders, a
+# reviewer, and one session of another project in its own folder. Four columns, two rows, row by row.
+#
+#   team up main <the project's folder> --template examples/team-eight-panes.template
+#
+# The last pane's folder is this machine's: change it to where the other project lives.
+# pane <session> <role> <model or -> [folder, if not the team's]
+pane lead-1     lead      claude-fable-5-2
+pane lead-2   lead      claude-fable-5-2
+pane builder-1   builder   claude-opus-5-5
+pane builder-2   builder   claude-opus-5-5
+pane builder-3   builder   claude-opus-5-5
+pane builder-4   builder   claude-opus-5-5
+pane reviewer   reviewer  claude-opus-5-5
+pane other      lead      -                 ~/Documents/other-project
+layout columns 4
+start You are {session}, the {role} of team {team}, in {folder}.
