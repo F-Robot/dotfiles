@@ -168,8 +168,15 @@ special_node() {
   have nvm || { say "    nvm is not loaded: the row above must succeed first"; return 1; }
   nvm install "$1" && nvm alias default "$1"
 }
-special_uv() {
-  curl -LsSf https://astral.sh/uv/install.sh | env UV_NO_MODIFY_PATH=1 sh
+special_uv() {   # $1: the version, e.g. 0.13.10
+  # uv's own per-version installer (it carries that version's checksums), so `uv self update` updates it.
+  curl -LsSf "https://astral.sh/uv/${1:?the row names no version}/install.sh" | env UV_NO_MODIFY_PATH=1 sh
+}
+special_uv_tool() {   # $1: the Python tool
+  # A Python tool in its own environment, its command in ~/.local/bin, where it stays (a tool run through uvx, a
+  # commit hook's pre-commit for one, breaks when uv's cache is cleaned).
+  have uv || { say "    uv is not there yet: its row must succeed first"; return 1; }
+  uv tool install "$1"
 }
 special_bun() {
   local a tmp

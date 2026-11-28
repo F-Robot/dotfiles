@@ -29,9 +29,10 @@ done
 have() { command -v "$1" >/dev/null 2>&1 }
 say() { print -r -- "$@" }
 
-# Homebrew and node on the PATH of THIS script, wherever this Mac has them.
+# Homebrew and node on the PATH of THIS script, wherever this Mac has them (DEPS_NO_BREW: a test leaves it out).
 load_brew() {
   local b
+  [[ -n ${DEPS_NO_BREW:-} ]] && return 1
   for b in /opt/homebrew/bin/brew /usr/local/bin/brew; do
     if [[ -x $b ]]; then eval "$($b shellenv zsh)"; return 0; fi
   done
@@ -144,11 +145,17 @@ special_msodbcsql() {
 special_claude() {
   curl -fsSL https://claude.ai/install.sh | bash
 }
-special_pynvim() {
-  # Homebrew has no formula for it and its python refuses a plain pip install: uv keeps it in its own environment
-  # and puts pynvim-python on the PATH, which is what the editor looks for.
+special_uv() {   # $1: the version, e.g. 0.13.10
+  # uv's own installer, the same on both systems, so `uv self update` updates it. The per-version installer carries
+  # that version's checksums. UV_NO_MODIFY_PATH: shell/shared/path.sh already puts ~/.local/bin on the PATH.
+  curl -LsSf "https://astral.sh/uv/${1:?the row names no version}/install.sh" | env UV_NO_MODIFY_PATH=1 sh
+}
+special_uv_tool() {   # $1: the Python tool
+  # A Python tool in its own environment, its command in ~/.local/bin, where it stays: Homebrew's python refuses a
+  # plain pip install, and a tool run through uvx (a commit hook's pre-commit, for one) breaks when uv's cache is
+  # cleaned. For pynvim, pynvim-python is what the editor looks for.
   have uv || { say "    uv is not there yet: its row must succeed first"; return 1 }
-  uv tool install pynvim
+  uv tool install "$1"
 }
 
 install_row() {   # $1: the macos field
