@@ -283,4 +283,4 @@ expect "with Homebrew's folder first in the script's own PATH, the check still n
 # ---- dots doctor writes no file of its own in the temporary folder ----
 mkdir -p "$D21/tmp"
 env -i HOME="$D21/home" PATH="$D21/hand:$D21/prefix/bin:$BARE" HOMEBREW_PREFIX="$D21/prefix" TMPDIR="$D21/tmp" DOTS_OS=macos /bin/bash "$REPO/bin/dots" doctor >"$D21/doctor.out" 2>&1
-expect "dots doctor writes no file of its own in the temporary folder (no guessable name)" '[ -z "$(ls -A "$D21/tmp")" ] && has "^SHADOW .*$D21/hand/gs" "$D21/doctor.out"'
+expect "dots doctor writes no file of its own in the temporary folder (no guessable name; .NET's own folder, when pwsh runs, is not dots's)" '[ -z "$(ls -A "$D21/tmp" | grep -v "^\.dotnet$")" ] && has "^SHADOW .*$D21/hand/gs" "$D21/doctor.out"'
