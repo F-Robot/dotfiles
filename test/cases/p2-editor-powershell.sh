@@ -68,7 +68,7 @@ else
   p2_marks_posix="$p2_marks_ps"   # before the POSIX guard is merged: PowerShell's own list must name at least the one below
 fi
 p2_mark="# made by the dotfiles' install/link: edit the repository, not this file"
-CASE_EXPECT=$((CASE_EXPECT + 13))
+CASE_EXPECT=$((CASE_EXPECT + 14))
 
 expect "PowerShell: the root file reads env and path for every shell, then aliases, functions, keys and tools for a person only, and local.ps1 last" \
   'p2_profile_order'
@@ -97,6 +97,19 @@ expect "PowerShell: a program's session loses a person's exports (env-person.ps1
   'has "env-person\.ps1" "$p2_ps/profile.ps1" && has "Remove-Item -LiteralPath \"Env:" "$p2_ps/profile.ps1" && ! grep -q "^[[:space:]]*\\\$env:RIPGREP_CONFIG_PATH[[:space:]]*=" "$p2_ps/env.ps1" "$p2_ps/env-person.ps1" 2>/dev/null && has "^[[:space:]]*function global:rg" "$p2_ps/functions.ps1" && ! has "MANPAGER|FZF_DEFAULT_OPTS|^\\\$env:LESS " "$p2_ps/env.ps1"'
 expect "PowerShell: in vi insert mode Tab opens the completion menu (MenuComplete; Shift+Tab goes back inside it) and Shift+Tab completes backwards" \
   'has "^[[:space:]]*Set-PSReadLineKeyHandler -ViMode Insert -Chord .Tab. -Function MenuComplete" "$p2_ps/keys.ps1" && has "^[[:space:]]*Set-PSReadLineKeyHandler -ViMode Insert -Chord .Shift\+Tab. -Function ViTabCompletePrevious" "$p2_ps/keys.ps1"'
+# install/link.ps1 itself, where pwsh is installed: a made-up home with a profile of his in the way.
+p2_link="PowerShell: install/link.ps1 -Check changes nothing, and a run and its -Undo leave the home as it was"
+if command -v pwsh >/dev/null 2>&1; then
+  p2_lh="$T/p2-link-home"; mkdir -p "$p2_lh/Documents/PowerShell"; echo 'Write-Output "his"' >"$p2_lh/Documents/PowerShell/Microsoft.PowerShell_profile.ps1"
+  p2_link_run() { pwsh -NoProfile -NonInteractive -File "$REPO/install/link.ps1" -HomeDir "$p2_lh" -Platform Windows "$@" >>"$T/p2-link.out" 2>&1; }
+  snapshot "$p2_lh" >"$T/p2-link.before"
+  p2_link_run -Check; p2_c=$?; snapshot "$p2_lh" >"$T/p2-link.checked"
+  p2_link_run; p2_r=$?; snapshot "$p2_lh" >"$T/p2-link.linked"
+  p2_link_run -Undo; p2_u=$?; snapshot "$p2_lh" >"$T/p2-link.after"
+  expect "$p2_link" '[ "$p2_c$p2_r$p2_u" = 000 ] && cmp -s "$T/p2-link.before" "$T/p2-link.checked" && ! cmp -s "$T/p2-link.before" "$T/p2-link.linked" && cmp -s "$T/p2-link.before" "$T/p2-link.after"'
+else
+  expect "$p2_link (SKIPPED: pwsh is not installed here)" true
+fi
 p2_pester="PowerShell: the Pester tests of test/powershell pass"
 if ! command -v pwsh >/dev/null 2>&1; then
   p2_pester="$p2_pester (SKIPPED: pwsh is not installed here)"; p2_pester_run=skip
