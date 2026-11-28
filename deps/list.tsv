@@ -71,7 +71,7 @@ python 3	editor	python3|py	brew:python3	apt:python3,python3-venv,python3-pip	win
 sqlite3	editor	sqlite3	system	apt:sqlite3	winget:SQLite.SQLite	-	required	health check: "SQLite3 is available"
 clipboard	editor	pbcopy|xclip|wl-copy|win32yank	system	apt:xclip,wl-clipboard	scoop:win32yank	-	required	health check: "Clipboard tool found" (xclip for X11, wl-clipboard for Wayland)
 imagemagick	editor	magick|convert	brew:imagemagick	apt:imagemagick	winget:ImageMagick.ImageMagick	-	required	health check: 'magick' found: pictures inside the editor
-ghostscript	editor	gs|gswin64c	brew:ghostscript	apt:ghostscript	scoop:ghostscript	-	required	health check: 'gs' found: PDF pages inside the editor; also needed by work that builds PDF files (winget has no package)
+ghostscript	editor	gs>=10.08.0|gswin64c	brew:ghostscript	apt:ghostscript	scoop:ghostscript	-	required	health check: 'gs' found: PDF pages inside the editor; also work that builds PDF files. 10.08.0 or later (Homebrew's current; dots update keeps it there). Debian's apt has older: --check says so; a source build is not offered (70 MB of source and a long build); winget has no package
 prettier	editor	prettier	npm:prettier	npm:prettier	npm:prettier	-	optional	the formatter, also outside the editor
 node provider	editor	neovim-node-host	npm:neovim	npm:neovim	npm:neovim	-	optional	health check warning: Missing "neovim" npm package (an optional provider)
 mermaid	editor	mmdc	npm:@mermaid-js/mermaid-cli	npm:@mermaid-js/mermaid-cli	npm:@mermaid-js/mermaid-cli	-	optional	health check: `mmdc` is required to render Mermaid diagrams

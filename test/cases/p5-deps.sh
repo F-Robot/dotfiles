@@ -23,7 +23,7 @@ D9="$T/deps9"; mkdir -p "$D9/bin" "$D9/home/.cargo/bin"
 p5_tool() { printf '#!/bin/sh\n[ "$1" = --version ] && echo "%s %s"\n' "$2" "$3" >"$1"; chmod +x "$1"; }
 p5_tool "$D9/bin/p5-new" p5-new 2.4.1; p5_tool "$D9/bin/p5-old" p5-old 1.9.0; p5_tool "$D9/home/.cargo/bin/p5-cargo" p5-cargo 0.5.0
 { printf 'p5 new\tshell\tp5-new>=2.0.0\tbrew:p5-new\tapt:p5-new\twinget:No.Such\t-\trequired\ta test row\n'
-  printf 'p5 old\tshell\tp5-old>=2.0.0\tbrew:p5-old\tapt:p5-old\twinget:No.Such\t-\trequired\ta test row\n'
+  printf 'p5 old\tshell\tp5-old>=2.0.0\tbrew:p5-old\tspecial:p5_old\twinget:No.Such\t-\trequired\ta test row\n'
   printf 'p5 cargo\tshell\tp5-cargo\tbrew:p5-cargo\tapt:p5-cargo\twinget:No.Such\t-\trequired\ta test row\n'; } >"$D9/list.tsv"
 p5_deps9() { env -i HOME="$D9/home" PATH="$D9/bin:$D9/home/.cargo/bin:$BARE" DEPS_TEST=1 DEPS_LIST="$D9/list.tsv" "$@" --check; }
 p5_deps9 zsh "$REPO/deps/dependencies-macos.zsh" >"$D9/mac.out" 2>&1; r91=$?

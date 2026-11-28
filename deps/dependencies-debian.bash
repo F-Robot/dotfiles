@@ -395,6 +395,10 @@ while IFS=$'\t' read -r name group check _mac how _win PIN need why extra; do
     if [ "$CHECK" = 1 ]; then found_line "$how"; say "ok        $name$LINE"; fi
     continue
   fi
+  # An apt row below its floor: apt has no newer one to give, so it is said and does not count as missing.
+  if [ -n "$OLD" ] && [ "${how#apt:}" != "$how" ]; then
+    there=$((there+1)); say "OLD       $name  $OLD  ($how: apt has no newer one here; Debian's security updates patch it)"; continue
+  fi
   if [ "$need" = optional ] && [ "$OPTIONAL" = 0 ] && ! { [ "$group" = desktop ] && [ "${ONLY#*,desktop,}" != "$ONLY" ]; }; then
     skipped=$((skipped+1))
     if [ "$CHECK" = 1 ]; then

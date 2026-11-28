@@ -12,6 +12,7 @@
 # own installer and Microsoft's driver ask the person (a password, a licence): this script answers nothing for them.
 set -u
 HERE="${0:A:h}"
+ORIG_PATH=$PATH      # the person's own PATH, before this script puts Homebrew's first: what answers in their shell
 LIST="${DEPS_LIST:-$HERE/list.tsv}"
 CHECK=0; OPTIONAL=0; ONLY=""
 while (( $# )); do
@@ -206,6 +207,21 @@ driver_openssl() {
   say "          not changed"; return 1
 }
 
+# shadow_report <command>: each copy of a brew: or cask: row's command in a folder that comes BEFORE Homebrew's on the
+# person's PATH answers instead of Homebrew's. Each is named with its version and the exact command to move it aside,
+# by the person's hand: this script never moves or removes it.
+shadow_report() {
+  local cmd=$1 hb=${HOMEBREW_PREFIX:-/opt/homebrew}/bin d i=0 hbi=0 ver sud
+  local -a dirs; dirs=(${(s.:.)ORIG_PATH})
+  for d in $dirs; do i=$((i+1)); if [[ $d == $hb ]]; then hbi=$i; break; fi; done
+  (( hbi > 1 )) || return 0
+  for d in ${dirs[1,hbi-1]}; do
+    [[ -x $d/$cmd && ! -d $d/$cmd ]] || continue
+    ver=$(version_of $d/$cmd); sud=""; [[ -w $d ]] || sud="sudo "
+    say "SHADOW    $cmd: $d/$cmd${ver:+ ($ver)} answers before Homebrew's $hb/$cmd. To let Homebrew's answer, move it aside by hand: ${sud}mv $d/$cmd $d/$cmd.before-homebrew"
+  done
+}
+
 install_row() {   # $1: the macos field
   local how=$1 kind arg
   kind=${how%%:*}; arg=${how#*:}
@@ -249,10 +265,13 @@ for row in $rows; do
   [[ $PIN == - ]] && PIN=""
   if [[ -n $ONLY && $ONLY != *,$group,* ]]; then continue; fi
   if [[ $how == - ]]; then continue; fi                      # not for macOS
+  SHADOW_CMD=""; c1=${check%%|*}; c1=${c1%%>=*}
+  if [[ $how == (brew|cask):* && $c1 != *:* ]]; then SHADOW_CMD=$c1; fi
   [[ $how == special:msodbcsql ]] && DRIVER_ROW=1            # the driver's OpenSSL link is checked after the rows
   if present "$check"; then
     there=$((there+1))
     if (( CHECK )); then found_line "$how"; say "ok        $name$LINE"; fi
+    [[ -n $SHADOW_CMD ]] && shadow_report $SHADOW_CMD
     continue
   fi
   if [[ $need == optional ]] && (( ! OPTIONAL )) && ! [[ $group == desktop && $ONLY == *,desktop,* ]]; then
@@ -266,6 +285,7 @@ for row in $rows; do
   if (( CHECK )); then
     missing=$((missing+1))
     if [[ -n $OLD ]]; then say "OLD       $name  $OLD  ($how)"; else say "MISSING   $name  ($how)"; fi
+    [[ -n $SHADOW_CMD ]] && shadow_report $SHADOW_CMD
     continue
   fi
   say "== $name ($how)"

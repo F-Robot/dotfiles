@@ -212,6 +212,25 @@ doctor() {
   if [ "$OS" = macos ]; then driver_openssl check || true; fi
   # The .nvmrc of this folder (or the nearest one above): is the node it names installed?
   load_node; nvmrc_check
+  # Ghostscript: the gs that answers here, and its version.
+  if have gs; then say "gs     $(command -v gs) answers: Ghostscript $(perl -e 'alarm 5; exec @ARGV' -- "$(command -v gs)" --version </dev/null 2>/dev/null | sed -n '1p')"; fi
+  # A copy of a Homebrew row's command in a folder BEFORE Homebrew's on the PATH answers instead of Homebrew's: each
+  # is named, with the exact command to move it aside by hand (dots never moves or removes it).
+  hb="${HOMEBREW_PREFIX:-/opt/homebrew}/bin"
+  if [ "$OS" = macos ] && case ":$PATH:" in *":$hb:"*) true ;; *) false ;; esac; then
+    for c in $(awk -F'\t' '!/^#/ && NF==9 && $4 ~ /^(brew|cask):/ {c=$3; sub(/\|.*/, "", c); sub(/>=.*/, "", c); if (c !~ /:/) print c}' "$REPO/deps/list.tsv" | sort -u); do
+      ifs="$IFS"; IFS=:
+      for d in $PATH; do
+        [ "$d" = "$hb" ] && break
+        if [ -x "$d/$c" ] && [ ! -d "$d/$c" ]; then
+          sud=""; [ -w "$d" ] || sud="sudo "
+          say "SHADOW $c: $d/$c answers before Homebrew's $hb/$c. To let Homebrew's answer, move it aside by hand: ${sud}mv $d/$c $d/$c.before-homebrew"
+          failed=$((failed+1))
+        fi
+      done
+      IFS="$ifs"
+    done
+  fi
   # A command found twice on the PATH: the first one wins, the second is never run.
   for f in $(printf '%s\n' "$PATH" | tr ':' '\n' | awk '!seen[$0]++' | while IFS= read -r p; do [ -d "$p" ] && ls "$p" 2>/dev/null; done | sort | uniq -d); do
     case "$f" in gs|nvim|uv|node|fzf|bat|fd|rg|lsd|starship|delta|lazygit|gitleaks|kitty|git|python3)
