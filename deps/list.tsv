@@ -32,7 +32,7 @@ bat	shell	bat|batcat	brew:bat	apt:bat	required	the alias cat
 fd	shell	fd|fdfind	brew:fd	special:fd	required	fzf's file list; the editor (health check: "fd is installed")
 ripgrep	shell	rg	brew:ripgrep	apt:ripgrep	required	the editor's search (health check: "rg is installed")
 trash	shell	trash	system	apt:trash-cli	required	the alias rm; the editor's file tree (health check: "System trash command found")
-git-delta	shell	delta	brew:git-delta	apt:git-delta	required	git's and lazygit's pager (config/git/delta.gitconfig)
+git-delta	shell	delta	brew:git-delta	special:delta:0.22.0	required	git's and lazygit's pager (config/git/delta.gitconfig)
 lazygit	shell	lazygit	brew:lazygit	special:lazygit	required	git in the terminal; the editor (health check: "lazygit is installed")
 nvm	shell	path:.nvm/nvm.sh	special:nvm	special:nvm	required	node's version manager (shell/shared/tools.sh)
 node	shell	path:.nvm/versions/node/v24.12.0/bin/node	special:node:v24.12.0	special:node:v24.12.0	required	the pinned node; npm; the editor's language servers
@@ -59,7 +59,7 @@ nerd font	apps	font:FiraCodeNerdFont	cask:font-fira-code-nerd-font	special:nerd_
 # ---- work: what the projects on this machine are run with ----
 uv	work	uv	brew:uv	special:uv	required	python projects: it installs python itself and builds each environment
 bun	work	bun	brew:oven-sh/bun/bun	special:bun	required	a JavaScript runtime that some tools' workers run on
-gitleaks	work	gitleaks	brew:gitleaks	apt:gitleaks	required	the secret scan in the repositories' commit hooks
+gitleaks	work	gitleaks>=8.25.0	brew:gitleaks	special:gitleaks:v8.30.1	required	the secret scan, by hand and in commit hooks that call it (8.25.0 or later: the `git` command and top-level [[allowlists]])
 unixodbc	work	odbcinst	brew:unixodbc	apt:unixodbc,unixodbc-dev	required	database drivers are loaded through it
 sql server driver	work	odbc:ODBC Driver 18	special:msodbcsql	special:msodbcsql	required	Microsoft's ODBC driver 18; its licence is put to the person, never accepted for them
 vercel	work	vercel	npm:vercel	npm:vercel	required	the hosting service's CLI

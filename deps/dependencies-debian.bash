@@ -33,7 +33,23 @@ have() { command -v "$1" >/dev/null 2>&1; }
 say() { printf '%s\n' "$*"; }
 BIN="$HOME/.local/bin"
 case ":$PATH:" in *":$BIN:"*) ;; *) PATH="$BIN:$PATH" ;; esac
-ARCH="$(uname -m)"     # x86_64 or aarch64
+ARCH="${DEPS_ARCH:-$(uname -m)}"     # x86_64 or aarch64 (DEPS_ARCH: the tests name one)
+
+# sha256 <file>: its sha256, by whichever tool this machine has.
+sha256() { if have sha256sum; then sha256sum "$1" | cut -d' ' -f1; else shasum -a 256 "$1" | cut -d' ' -f1; fi; }
+# fetch <address> <file> [<checksum file's address>]: download a file. When its project publishes a checksum file,
+# the download's sha256 must be the one that file names for it, or the download is refused and removed.
+fetch() {
+  curl -fsSL -o "$2" "$1" || return 1
+  [ -n "${3:-}" ] || return 0
+  local sums want got base="${1##*/}"
+  sums="$(curl -fsSL "$3")" || { say "    the checksums at $3 could not be read: refused"; rm -f "$2"; return 1; }
+  want="$(printf '%s\n' "$sums" | awk -v n="$base" '$2==n || $2=="*"n {print $1; exit}')"
+  if [ -z "$want" ]; then want="$(printf '%s\n' "$sums" | awk 'NR==1 && NF==1 {print $1}')"; fi    # a file of one hash alone
+  got="$(sha256 "$2")"
+  if [ -n "$want" ] && [ "$want" = "$got" ]; then return 0; fi
+  say "    the sha256 of $base is not the one its project publishes ($3): refused"; rm -f "$2"; return 1
+}
 
 load_node() {
   export NVM_DIR="${NVM_DIR:-$HOME/.nvm}"
@@ -163,16 +179,45 @@ special_bun() {
   local rc=$?; rm -rf "${tmp:?}"; if [ $rc = 0 ]; then PATH="$HOME/.bun/bin:$PATH"; fi; return $rc
 }
 special_msodbcsql() {
-  local id ver answer
-  # shellcheck disable=SC1091
-  id="$(. /etc/os-release && echo "$ID")"; ver="$(. /etc/os-release && echo "$VERSION_ID")"
+  local id ver answer tmp rc os="${DEPS_OS_RELEASE:-/etc/os-release}"
+  # shellcheck disable=SC1090
+  id="$(. "$os" && echo "$ID")"; ver="$(. "$os" && echo "$VERSION_ID")"
+  if [ "$id" = debian ]; then ver="${ver%%.*}"; fi
   say "    Microsoft's ODBC driver 18 has a licence: https://aka.ms/odbc18eula"
   printf '    Do you accept it? Type yes to install the driver: '
-  read -r answer </dev/tty || answer=""
+  read -r answer <"${DEPS_TTY:-/dev/tty}" || answer=""
   [ "$answer" = yes ] || { say "    not accepted: the driver is not installed"; return 1; }
-  curl -fsSL https://packages.microsoft.com/keys/microsoft.asc | sudo gpg --dearmor --yes -o /usr/share/keyrings/microsoft-prod.gpg || return 1
-  curl -fsSL "https://packages.microsoft.com/config/$id/$ver/prod.list" | sudo tee /etc/apt/sources.list.d/mssql-release.list >/dev/null || return 1
-  sudo apt-get update && sudo ACCEPT_EULA=Y apt-get install -y msodbcsql18
+  # Microsoft's own package writes the repository's list and its key together, the right key for each release (a
+  # newer release's repository is signed by a newer key). A list an older version of this script wrote by hand
+  # would name the same repository twice, so it goes first.
+  tmp="$(mktemp -d)"
+  fetch "https://packages.microsoft.com/config/$id/$ver/packages-microsoft-prod.deb" "$tmp/microsoft-prod.deb" || { rm -rf "${tmp:?}"; return 1; }
+  sudo rm -f /etc/apt/sources.list.d/mssql-release.list
+  sudo dpkg -i "$tmp/microsoft-prod.deb"; rc=$?; rm -rf "${tmp:?}"; [ "$rc" = 0 ] || return 1
+  # libgssapi-krb5-2: the driver links it but its package does not declare it (Microsoft's install page)
+  sudo apt-get update && sudo ACCEPT_EULA=Y apt-get install -y msodbcsql18 libgssapi-krb5-2
+}
+special_gitleaks() {   # $1: the version, e.g. v8.30.1
+  # apt's gitleaks is too old for hooks that run `gitleaks git` with top-level [[allowlists]] (8.25.0 or later),
+  # or missing: the release's own build, checked against the project's checksums, under ~/.local/bin.
+  local v="${1:?the row names no version}" a tmp rc u
+  case "$ARCH" in aarch64|arm64) a=arm64 ;; *) a=x64 ;; esac
+  u="https://github.com/gitleaks/gitleaks/releases/download/$v"
+  tmp="$(mktemp -d)"; mkdir -p "$BIN"
+  fetch "$u/gitleaks_${v#v}_linux_$a.tar.gz" "$tmp/g.tar.gz" "$u/gitleaks_${v#v}_checksums.txt" \
+    && tar -xzf "$tmp/g.tar.gz" -C "$tmp" gitleaks && install -m 755 "$tmp/gitleaks" "$BIN/gitleaks"
+  rc=$?; rm -rf "${tmp:?}"; return $rc
+}
+special_delta() {   # $1: the version, e.g. 0.22.0
+  # Debian 12 has no git-delta package: the release's own build on every Debian, so each machine has one version.
+  # Its project publishes no checksum file.
+  local v="${1:?the row names no version}" a d tmp rc
+  case "$ARCH" in aarch64|arm64) a=aarch64 ;; *) a=x86_64 ;; esac
+  d="delta-$v-$a-unknown-linux-gnu"
+  tmp="$(mktemp -d)"; mkdir -p "$BIN"
+  fetch "https://github.com/dandavison/delta/releases/download/$v/$d.tar.gz" "$tmp/d.tar.gz" \
+    && tar -xzf "$tmp/d.tar.gz" -C "$tmp" && install -m 755 "$tmp/$d/delta" "$BIN/delta"
+  rc=$?; rm -rf "${tmp:?}"; return $rc
 }
 special_claude() {
   curl -fsSL https://claude.ai/install.sh | bash
