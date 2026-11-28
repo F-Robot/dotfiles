@@ -16,7 +16,7 @@ if [ "$(type -t expect 2>/dev/null)" != function ]; then          # run alone: t
   _shells_alone=1
 fi
 
-CASE_EXPECT=58
+CASE_EXPECT=60
 
 # ---- the made-up home and its tools ----
 SH="$T/home-shells"; SB="$SH/fakebin"
@@ -191,6 +191,16 @@ if [ -n "$NB" ]; then
 else
   pass "shift+tab: a bash 5 binds Tab to menu-complete and shift+tab to menu-complete-backward (SKIPPED: no bash 5 here)"
 fi
+
+# ---- N: one node folder on the PATH, whatever nvm itself or a parent shell left there ----
+# `nvm install` and `nvm use` put their own node folder on the PATH; a shell started from another inherits its. When a
+# shell places the folder's node (at its start, and after each change of folder in a person's shell), every other
+# node folder of nvm's leaves the PATH, so exactly one stands.
+n_left_zsh() { p_zsh 'PATH="$HOME/.nvm/versions/node/v24.9.0/bin:$PATH:$HOME/.nvm/versions/node/v24.12.0/bin"; cd "$HOME/app"; print -rl -- $path | grep -c "/.nvm/versions/node/"; node' 2>/dev/null | tr '\n' ' '; }
+n_left_bash() { p_bash 'PATH="$HOME/.nvm/versions/node/v24.9.0/bin:$PATH:$HOME/.nvm/versions/node/v24.12.0/bin"; cd "$HOME/app"; _dots_node_hook; printf "%s\n" "$PATH" | tr ":" "\n" | grep -c "/.nvm/versions/node/"; node' 2>/dev/null | tr '\n' ' '; }
+n_child() { env -i HOME="$SH" PATH="$SH/.nvm/versions/node/v24.9.0/bin:$FP:$SH/.nvm/versions/node/v24.12.0/bin" ZDOTDIR="$SH/zdot" DOTFILES_NO_BREW=1 zsh -c 'print -rl -- $path | grep -c "/.nvm/versions/node/"; node' 2>/dev/null | tr '\n' ' '; }
+expect "N: entering a .nvmrc folder leaves ONE node folder on the PATH, whatever an earlier nvm use put there (zsh and bash)" '[ "$(n_left_zsh)" = "1 v24.12.0 " ] && [ "$(n_left_bash)" = "1 v24.12.0 " ]'
+expect "N: a shell started with node folders in its PATH (a parent's, nvm's) keeps ONE: its own folder's choice" '[ "$(n_child)" = "1 v26.0.0 " ]'
 
 # ---- C: a tool's cached start code follows the tool: moved, or replaced, whatever the file's date ----
 # The made-up zoxide's start code names the file that made it, as starship's real one does (its init holds its own
