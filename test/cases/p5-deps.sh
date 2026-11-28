@@ -2,7 +2,7 @@
 # test/run.sh, which gives it expect, has, lnk, snapshot, REPO, T, H and BARE. Every check runs in made-up home
 # folders, with fake package managers where one is called: nothing is installed and nothing is fetched.
 
-CASE_EXPECT=69
+CASE_EXPECT=71
 
 # ---- an --undo that cannot finish keeps its record, says FAILED, ends non-zero; the next --undo finishes it ----
 H8="$T/home8"; mkdir -p "$H8/.config/kitty"; echo old >"$H8/.config/kitty/kitty.conf"; echo "export MINE=1" >"$H8/.zshrc"
@@ -284,3 +284,32 @@ expect "with Homebrew's folder first in the script's own PATH, the check still n
 mkdir -p "$D21/tmp"
 env -i HOME="$D21/home" PATH="$D21/hand:$D21/prefix/bin:$BARE" HOMEBREW_PREFIX="$D21/prefix" TMPDIR="$D21/tmp" DOTS_OS=macos /bin/bash "$REPO/bin/dots" doctor >"$D21/doctor.out" 2>&1
 expect "dots doctor writes no file of its own in the temporary folder (no guessable name; .NET's own folder, when pwsh runs, is not dots's)" '[ -z "$(ls -A "$D21/tmp" | grep -v "^\.dotnet$")" ] && has "^SHADOW .*$D21/hand/gs" "$D21/doctor.out"'
+
+# ---- npm's rows are checked and installed under nvm's DEFAULT node, whatever folder the scripts run from: a
+# made-up nvm that, sourced, uses the folder's .nvmrc (as the real one does) unless told --no-use ----
+D22="$T/node22"; N22="$D22/home/.nvm"; mkdir -p "$N22/versions/node/v26.13.1/bin" "$N22/versions/node/v24.22.3/bin" "$N22/alias" "$D22/project"
+echo v26.13.1 >"$N22/alias/default"; echo 24 >"$D22/project/.nvmrc"
+printf '#!/bin/sh\n' >"$N22/versions/node/v26.13.1/bin/pm2"
+printf '#!/bin/sh\necho "npm(26) $*" >>"%s/npm.log"\n' "$D22" >"$N22/versions/node/v26.13.1/bin/npm"
+printf '#!/bin/sh\necho "npm(24) $*" >>"%s/npm.log"\n' "$D22" >"$N22/versions/node/v24.22.3/bin/npm"
+chmod +x "$N22"/versions/node/*/bin/*
+cat >"$N22/nvm.sh" <<'NVM'
+nvm_put() { PATH="$NVM_DIR/versions/node/$1/bin:$PATH"; export PATH; }
+nvm() {
+  case "$1" in
+    use) v="$2"; [ "$v" = default ] && v="$(cat "$NVM_DIR/alias/default")"; nvm_put "$v" ;;
+    version-remote) : ;;
+    *) : ;;
+  esac
+}
+nvm_no_use=0; for a in "$@"; do [ "$a" = --no-use ] && nvm_no_use=1; done
+if [ "$nvm_no_use" = 0 ]; then
+  if [ -f .nvmrc ]; then nvm_put "$(ls "$NVM_DIR/versions/node" | grep "^v$(cat .nvmrc)" | tail -1)"; else nvm use default; fi
+fi
+NVM
+printf 'pm2\tshell\tpm2\tnpm:pm2\tnpm:pm2\tnpm:pm2\t-\trequired\ta test row\n' >"$D22/list.tsv"
+(cd "$D22/project" && env -i HOME="$D22/home" PATH="$BARE" DEPS_TEST=1 DEPS_NO_BREW=1 DEPS_LIST="$D22/list.tsv" zsh "$REPO/deps/dependencies-macos.zsh" --check >"$D22/mac.out" 2>&1)
+(cd "$D22/project" && env -i HOME="$D22/home" PATH="$BARE" DEPS_TEST=1 DEPS_LIST="$D22/list.tsv" /bin/bash "$REPO/deps/dependencies-debian.bash" --check >"$D22/deb.out" 2>&1)
+expect "run from a folder whose .nvmrc names another node, both POSIX scripts check npm's rows under nvm's default node" 'has "^ok        pm2" "$D22/mac.out" && has "^ok        pm2" "$D22/deb.out"'
+(cd "$D22/project" && env -i HOME="$D22/home" PATH="$BARE" HOMEBREW_PREFIX="$D22/prefix" DOTS_OS=macos /bin/bash "$REPO/bin/dots" update >"$D22/dots.out" 2>&1)
+expect "dots update, run from such a folder, updates npm's global packages under nvm's default node" 'has "^npm\(26\) update -g$" "$D22/npm.log" && ! has "^npm\(24\)" "$D22/npm.log"'
