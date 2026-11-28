@@ -2,7 +2,7 @@
 # test/run.sh, which gives it expect, has, lnk, snapshot, REPO, T, H and BARE. Every check runs in made-up home
 # folders, with fake package managers where one is called: nothing is installed and nothing is fetched.
 
-CASE_EXPECT=46
+CASE_EXPECT=48
 
 # ---- an --undo that cannot finish keeps its record, says FAILED, ends non-zero; the next --undo finishes it ----
 H8="$T/home8"; mkdir -p "$H8/.config/kitty"; echo old >"$H8/.config/kitty/kitty.conf"; echo "export MINE=1" >"$H8/.zshrc"
@@ -92,13 +92,14 @@ for c in brew uv npm nvim bun git; do
 done
 printf '#!/bin/sh\necho "cargo $*" >>"%s/calls.log"\necho "error: rustup could not choose a version of cargo to run" >&2\nexit 1\n' "$D13" >"$FK13/cargo"; chmod +x "$FK13/cargo"
 printf '#!/bin/sh\necho "npm $*" >>"%s/calls.log"\nexit 1\n' "$D13" >"$D13/npm-fails"; chmod +x "$D13/npm-fails"
+printf '#!/bin/sh\necho "brew $*" >>"%s/calls.log"\necho "${HOMEBREW_NO_INSTALL_CLEANUP:-cleanup allowed}" >>"%s/brew-env.log"\n' "$D13" "$D13" >"$FK13/brew"
 cp "$FK13/uv" "$D13/home/.local/bin/uv"; : >"$D13/home/.config/uv/uv-receipt.json"       # uv's installer's copy, with its receipt
 p5_dots() { env -i HOME="$D13/home" PATH="$FK13:$D13/home/.local/bin:$BARE" DOTS_OS=macos /bin/bash "$REPO/bin/dots" "$@"; }
 p5_dots update --dry-run >"$D13/dry.out" 2>&1; rd=$?
 expect "dots update --dry-run says each step's command and runs none" '[ "$rd" = 0 ] && [ ! -s "$D13/calls.log" ] && has "brew update" "$D13/dry.out" && has "uv tool upgrade --all" "$D13/dry.out" && has "npm update -g" "$D13/dry.out"'
 p5_dots update >"$D13/update.out" 2>&1; ru=$?
-expect "dots update updates through each manager there: Homebrew, uv and its tools, npm's global packages, the editor's plugins" 'has "^brew update$" "$D13/calls.log" && has "^brew upgrade$" "$D13/calls.log" && has "^uv self update$" "$D13/calls.log" && has "^uv tool upgrade --all$" "$D13/calls.log" && has "^npm update -g$" "$D13/calls.log" && has "^nvim --headless \+Lazy! sync \+qa$" "$D13/calls.log" && has "lazy-lock.json" "$D13/update.out"'
-expect "dots update never accepts a licence for the person, never removes, and says what cargo cannot do instead of failing on it" '! has "HOMEBREW_ACCEPT_EULA" "$D13/calls.log" && ! has "uninstall|remove| rm " "$D13/calls.log" && ! has "^cargo install" "$D13/calls.log" && has "cargo" "$D13/update.out" && has "brew install lsd bat fd ripgrep" "$D13/update.out" && [ "$ru" = 0 ]'
+expect "dots update updates through each manager there: Homebrew, uv and its tools, npm's global packages; the editor's plugins to the lock's commits" 'has "^brew update$" "$D13/calls.log" && has "^brew upgrade$" "$D13/calls.log" && has "^uv self update$" "$D13/calls.log" && has "^uv tool upgrade --all$" "$D13/calls.log" && has "^npm update -g$" "$D13/calls.log" && has "^nvim --headless \+Lazy! restore \+qa$" "$D13/calls.log" && ! has "Lazy! sync" "$D13/calls.log" && has "Lazy update" "$D13/update.out"'
+expect "dots update never accepts a licence for the person, never removes (Homebrew keeps its old versions), and says what cargo cannot do instead of failing on it" '! has "HOMEBREW_ACCEPT_EULA" "$D13/calls.log" && ! has "uninstall|remove|cleanup|autoremove|prune|--force| rm |rm -" "$D13/calls.log" && [ -s "$D13/brew-env.log" ] && ! has "cleanup allowed" "$D13/brew-env.log" && ! has "^cargo install" "$D13/calls.log" && has "cargo" "$D13/update.out" && has "brew install lsd bat fd ripgrep" "$D13/update.out" && [ "$ru" = 0 ]'
 cp "$D13/npm-fails" "$FK13/npm"; : >"$D13/calls.log"
 p5_dots update >"$D13/update2.out" 2>&1; ru2=$?
 expect "a step that fails is said, the next steps still run, and dots ends with the number of steps that failed" '[ "$ru2" = 1 ] && has "^FAILED +npm" "$D13/update2.out" && has "^nvim --headless" "$D13/calls.log" && has "1 step\(s\) failed" "$D13/update2.out"'
@@ -150,7 +151,7 @@ for s in $(awk -F'\t' '!/^#/ && NF==9 && $6 ~ /^special:/{split($6,a,":"); print
 expect "the Windows script has a function for every special the list gives Windows, and none the list no longer names" '[ -f "$W" ] && [ -z "$missw" ] && [ -z "$(for s in $(sed -n "s/^function special_\([a-z_]*\) .*/\1/p" "$W"); do awk -F"\t" -v s="special:$s" "index(\$6, s)==1{f=1} END{exit f?0:1}" "$REPO/deps/list.tsv" || echo "$s"; done)" ]'
 expect "neither Windows script accepts a licence or an agreement for the person" '[ -f "$W" ] && [ -f "$WD" ] && ! grep -q -i -E "accept-package-agreements|accept-source-agreements|ACCEPT_EULA|AcceptLicense" "$W" "$WD"'
 expect "every installer the Windows script fetches and runs is at the row's pin" '[ -f "$W" ] && [ -z "$(grep -n -i -E "Invoke-RestMethod|\birm\b|Invoke-Expression|\biex\b" "$W" | grep -v "^[0-9]*: *#" | grep -v "\\\$Pin")" ]'
-expect "dots.ps1 has update, doctor, edit and reload, and updates winget's packages only by the list's ids" '[ -f "$WD" ] && has "update" "$WD" && has "doctor" "$WD" && has "edit" "$WD" && has "reload" "$WD" && has "winget upgrade --id" "$WD" && ! has "winget upgrade --all" "$WD"'
+expect "dots.ps1 has update, doctor, edit and reload, and updates winget's packages only by the list's ids" '[ -f "$WD" ] && has "update" "$WD" && has "doctor" "$WD" && has "edit" "$WD" && has "reload" "$WD" && has "winget upgrade --id" "$WD" && ! has "winget upgrade --all" "$WD" && has "Lazy! restore" "$WD" && has "\[switch\]\\\$Plugins" "$WD"'
 if command -v pwsh >/dev/null 2>&1; then
   p5_ps_parse() { pwsh -NoProfile -Command "\$e = \$null; [void][System.Management.Automation.Language.Parser]::ParseFile('$1', [ref]\$null, [ref]\$e); if (\$e) { \$e | ForEach-Object { \$_.Message }; exit 1 }" >/dev/null 2>&1; }
   expect "both Windows scripts parse in pwsh" '[ -f "$W" ] && [ -f "$WD" ] && p5_ps_parse "$W" && p5_ps_parse "$WD"'
@@ -182,3 +183,13 @@ mkdir -p "$D13/proj/sub" "$D13/home/.nvm/versions/node/v26.13.1/bin"; echo 24 >"
 mkdir -p "$D13/home/.nvm/versions/node/v24.22.3/bin"
 (cd "$D13/proj/sub" && p5_dots doctor >"$D13/doctor-nvmrc2.out" 2>&1)
 expect "dots doctor says when the .nvmrc of this folder or one above names a node that is not installed, and when it is" 'has "^MISSING .*\.nvmrc.* names node 24, not installed: nvm install 24" "$D13/doctor-nvmrc.out" && has "^ok     .*\.nvmrc names node 24: v24.22.3 is installed" "$D13/doctor-nvmrc2.out"'
+
+# ---- dots update: fzf's git copy follows the list's pin, never its main branch ----
+mkdir -p "$D13/home/.fzf/.git"; printf '#!/bin/sh\necho "fzf-install $*" >>"%s/calls.log"\n' "$D13" >"$D13/home/.fzf/install"; chmod +x "$D13/home/.fzf/install"
+: >"$D13/calls.log"; p5_dots update >"$D13/update-fzf.out" 2>&1
+p5_fzf_pin="$(awk -F"\t" '$1=="fzf"{print $7}' "$REPO/deps/list.tsv")"
+expect "dots update moves fzf's git copy to the list's pin (a tag), never pulls its main branch, then installs that version's binary" '[ -n "$p5_fzf_pin" ] && has "^git -C $D13/home/.fzf fetch --depth 1 origin tag $p5_fzf_pin$" "$D13/calls.log" && has "^git -C $D13/home/.fzf checkout --quiet $p5_fzf_pin$" "$D13/calls.log" && ! has "pull" "$D13/calls.log" && has "^fzf-install --bin$" "$D13/calls.log"'
+
+# ---- dots update --plugins: the one way that moves the editor's plugin pins, and it says so ----
+: >"$D13/calls.log"; p5_dots update --plugins >"$D13/update-plugins.out" 2>&1
+expect "dots update --plugins moves the editor's plugins (Lazy! sync) and says the lock changed and must be committed" 'has "^nvim --headless \\+Lazy! sync \\+qa$" "$D13/calls.log" && ! has "Lazy! restore" "$D13/calls.log" && has "lazy-lock.json changed" "$D13/update-plugins.out" && has "commit" "$D13/update-plugins.out"'

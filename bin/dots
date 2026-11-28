@@ -2,9 +2,12 @@
 # dots: this machine and its dotfiles, in one command. Written for bash 3.2 (macOS's own) and Debian's bash, so it
 # runs on a new machine before zsh is there. install/link puts it at ~/.local/bin/dots.
 #
-#   dots update [--dry-run]   updates what each package manager here keeps: Homebrew, apt (the list's own packages
+#   dots update [--dry-run] [--plugins]
+#                             updates what each package manager here keeps: Homebrew, apt (the list's own packages
 #                             only), cargo's tools, uv and its tools, npm's global packages, the pinned node, bun,
-#                             fzf's git copy, the editor's plugins. It removes nothing, accepts no licence for you,
+#                             fzf's git copy at the list's pin, the editor's plugins at lazy-lock.json's commits.
+#                             --plugins moves the editor's plugins (the lock changes: commit it). It removes nothing
+#                             (Homebrew keeps its old versions: brew cleanup is yours to run), accepts no licence for you,
 #                             and never moves a pin (node's, a release's, a zsh plugin's): those move by hand in
 #                             deps/list.tsv and install/zsh-plugins.tsv. --dry-run says each command and runs none.
 #   dots doctor [--full]      one report, nothing changed: the dependency check, install/link --check, the zsh
@@ -26,7 +29,7 @@ REPO="$(cd "$(dirname "$src")/.." && pwd -P)"
 case "${DOTS_OS:-$(uname -s)}" in Darwin|macos) OS=macos ;; Linux|linux) OS=linux ;; *) OS=other ;; esac
 say() { printf '%s\n' "$*"; }
 have() { command -v "$1" >/dev/null 2>&1; }
-usage() { say "usage: dots (update|doctor|edit|reload) [--dry-run|--full]   (dots help: what each one does)"; }
+usage() { say "usage: dots (update|doctor|edit|reload) [--dry-run|--plugins|--full]   (dots help: what each one does)"; }
 
 DRY=0; failed=0; steps=0
 # step <what, in words> <command...>: one step, said in one line; a failure is counted, never the end.
@@ -66,7 +69,10 @@ nvmrc_check() {
 }
 
 update() {
-  [ "${1:-}" = --dry-run ] && DRY=1
+  local plugins=0 a
+  for a in "$@"; do case "$a" in --dry-run) DRY=1 ;; --plugins) plugins=1 ;; *) say "unknown option: $a"; usage; exit 2 ;; esac; done
+  # Homebrew removes a formula's old versions after an upgrade unless told not to: dots removes nothing.
+  export HOMEBREW_NO_INSTALL_CLEANUP=1
   # Homebrew (macOS): its formulae and casks. HOMEBREW_ACCEPT_EULA is never set: a licence is put to you.
   if [ "$OS" = macos ] && have brew; then
     step "Homebrew's list" brew update
@@ -118,12 +124,24 @@ $(node_pins)
 NODES
   # bun, in its own folder.
   if [ -x "$HOME/.bun/bin/bun" ]; then step "bun" "$HOME/.bun/bin/bun" upgrade; fi
-  # fzf, where a machine has its git copy in ~/.fzf (its own way to update).
-  if [ -d "$HOME/.fzf/.git" ]; then step "fzf's git copy" git -C "$HOME/.fzf" pull --ff-only && step "fzf's binary" "$HOME/.fzf/install" --bin; fi
+  # fzf, where a machine has its git copy in ~/.fzf: moved to the list's pin (a tag), never to its main branch;
+  # its install script at that tag then fetches that version's binary.
+  fzfpin="$(awk -F'\t' '$1=="fzf" && $7 != "-" {print $7; exit}' "$REPO/deps/list.tsv")"
+  if [ -d "$HOME/.fzf/.git" ] && [ -n "$fzfpin" ]; then
+    step "fzf's git copy at $fzfpin" git -C "$HOME/.fzf" fetch --depth 1 origin tag "$fzfpin" \
+      && step "fzf's git copy on $fzfpin" git -C "$HOME/.fzf" checkout --quiet "$fzfpin" \
+      && step "fzf's binary of $fzfpin" "$HOME/.fzf/install" --bin
+  fi
   # The editor's plugins, to the newest their specs allow; the lock file in the repository changes with them.
   if have nvim; then
-    step "the editor's plugins" nvim --headless "+Lazy! sync" +qa
-    [ "$DRY" = 1 ] || note "config/nvim/lazy-lock.json may have changed: look at its diff and commit it"
+    if [ "$plugins" = 1 ]; then
+      step "the editor's plugins, moved" nvim --headless "+Lazy! sync" +qa
+      [ "$DRY" = 1 ] || note "config/nvim/lazy-lock.json changed: look at its diff, then commit it (the plugins' pins move only by a commit)"
+    else
+      # Each plugin at the commit the repository's lock names; the lock is never rewritten here.
+      step "the editor's plugins, at the lock's commits" nvim --headless "+Lazy! restore" +qa
+      [ "$DRY" = 1 ] || note "to move the editor's plugins: dots update --plugins (or :Lazy update in the editor), then commit the lock"
+    fi
   fi
   # The zsh plugins are pinned: newer commits upstream are named, never fetched into place.
   note "the zsh plugins stay at their commits in install/zsh-plugins.tsv: move a pin there by hand"
