@@ -124,10 +124,11 @@ first time `nvm` is typed.
   8 MB more for the pager (`kitty_mod+/`); `kitty_mod+w` asks before it closes a pane where a program runs; the tab
   bar stays hidden.
 - **Windows Terminal** (`config/windows-terminal/`): `fragment.json` adds a `pwsh` profile (PowerShell 7, FiraCode
-  Nerd Font with kitty's features, Tokyo Night) and is linked into Windows Terminal's fragments folder.
+  Nerd Font with kitty's features, Tokyo Night) and is linked into Windows Terminal's fragments folder, or copied
+  there where Windows allows no link (a later run replaces a copy that differs, moving the old one aside).
   `settings.json` is a starting file, copied once and never linked (Windows Terminal rewrites its own settings): it
-  makes `pwsh` the default and binds kitty's keys with ctrl+shift (`t` new tab, `w` close, `enter` split, `z` zoom,
-  `h` `j` `k` `l` focus, `y` `e` `u` `d` `g` scroll).
+  makes `pwsh` the default and binds kitty's keys with ctrl+shift (`t` new tab, `w` close the pane, `enter` split,
+  `z` zoom, `h` `j` `k` `l` focus, `y` `e` `u` `d` `g` scroll).
 
 ## PowerShell
 
