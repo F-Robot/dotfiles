@@ -68,7 +68,7 @@ else
   p2_marks_posix="$p2_marks_ps"   # before the POSIX guard is merged: PowerShell's own list must name at least the one below
 fi
 p2_mark="# made by the dotfiles' install/link: edit the repository, not this file"
-CASE_EXPECT=$((CASE_EXPECT + 12))
+CASE_EXPECT=$((CASE_EXPECT + 13))
 
 expect "PowerShell: the root file reads env and path for every shell, then aliases, functions, keys and tools for a person only, and local.ps1 last" \
   'p2_profile_order'
@@ -95,6 +95,8 @@ expect "PowerShell: a .nvmrc chooses the node at every start, and again on each 
   'has "^function global:Update-DotfilesNode" "$p2_ps/path.ps1" && has "^[[:space:]]*Update-DotfilesNode$" "$p2_ps/path.ps1" && has "LocationChangedAction" "$p2_ps/path.ps1" && awk "/^[[:space:]]*if \\(\\\$DOTFILES_IS_PERSON\\) \\{/{p=1} p&&/LocationChangedAction/{f=1} END{exit !f}" "$p2_ps/path.ps1" && [ -f "$REPO/test/powershell/node.Tests.ps1" ]'
 expect "PowerShell: a program's session loses a person's exports (env-person.ps1's names, read for a person only); RIPGREP_CONFIG_PATH is set nowhere but in a person's rg, for that one call" \
   'has "env-person\.ps1" "$p2_ps/profile.ps1" && has "Remove-Item -LiteralPath \"Env:" "$p2_ps/profile.ps1" && ! grep -q "^[[:space:]]*\\\$env:RIPGREP_CONFIG_PATH[[:space:]]*=" "$p2_ps/env.ps1" "$p2_ps/env-person.ps1" 2>/dev/null && has "^[[:space:]]*function global:rg" "$p2_ps/functions.ps1" && ! has "MANPAGER|FZF_DEFAULT_OPTS|^\\\$env:LESS " "$p2_ps/env.ps1"'
+expect "PowerShell: in vi insert mode Tab opens the completion menu (MenuComplete; Shift+Tab goes back inside it) and Shift+Tab completes backwards" \
+  'has "^[[:space:]]*Set-PSReadLineKeyHandler -ViMode Insert -Chord .Tab. -Function MenuComplete" "$p2_ps/keys.ps1" && has "^[[:space:]]*Set-PSReadLineKeyHandler -ViMode Insert -Chord .Shift\+Tab. -Function ViTabCompletePrevious" "$p2_ps/keys.ps1"'
 p2_pester="PowerShell: the Pester tests of test/powershell pass"
 if ! command -v pwsh >/dev/null 2>&1; then
   p2_pester="$p2_pester (SKIPPED: pwsh is not installed here)"; p2_pester_run=skip

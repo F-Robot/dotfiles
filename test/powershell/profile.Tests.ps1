@@ -145,6 +145,24 @@ Describe 'the profile' {
     $r.Result.XdgConfig | Should -Match 'dotfiles-pester-[0-9a-f]+[/\\]\.config$'
   }
 
+  It "in a person's console, vi insert mode's Tab opens the completion menu and Shift+Tab completes backwards" -Skip:($IsWindows) {
+    # keys.ps1 binds keys only with a console: the child runs under script(1), which gives it a terminal.
+    $h = Join-Path ([System.IO.Path]::GetTempPath()) ('dotfiles-pester-keys-' + [guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Path $h | Out-Null
+    $out = Join-Path $h 'keys.json'
+    $command = "`$env:DOTFILES_PERSON = '1'; . '" + $ProfileFile.Replace("'", "''") + "'; " +
+      "Get-PSReadLineKeyHandler -Bound | Where-Object { `$_.Key -eq 'Tab' -or `$_.Key -eq 'Shift+Tab' } | " +
+      "Select-Object -Property Key, Function | ConvertTo-Json -Compress | Set-Content -LiteralPath '" + $out.Replace("'", "''") + "'"
+    $encoded = [Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes($command))
+    try {
+      if ($IsMacOS) { & script -q /dev/null $Pwsh -NoProfile -EncodedCommand $encoded | Out-Null }
+      else { & script -q -c "$Pwsh -NoProfile -EncodedCommand $encoded" /dev/null | Out-Null }
+      $keys = @(Get-Content -LiteralPath $out -Raw | ConvertFrom-Json)
+      ($keys | Where-Object Key -EQ 'Tab').Function | Should -Be 'MenuComplete'
+      ($keys | Where-Object Key -EQ 'Shift+Tab').Function | Should -Be 'ViTabCompletePrevious'
+    } finally { Remove-Item -LiteralPath $h -Recurse -Force -ErrorAction Ignore }
+  }
+
   It 'reads the untracked local.ps1 last, and git does not see it' {
     $local = Join-Path $Repo 'local.ps1'
     if (Test-Path -LiteralPath $local) {

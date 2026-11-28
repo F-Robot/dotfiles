@@ -41,6 +41,15 @@ try {
   # The line in the editor: ctrl-x ctrl-e in both modes.
   Set-PSReadLineKeyHandler -ViMode Insert -Chord 'Ctrl+x,Ctrl+e' -Function ViEditVisually
   Set-PSReadLineKeyHandler -ViMode Command -Chord 'Ctrl+x,Ctrl+e' -Function ViEditVisually
+
+  # Completion, forward and back, as the POSIX shells have it: Tab opens the menu of completions (MenuComplete; in
+  # that menu Tab and the arrows move on, Shift+Tab moves back), and Shift+Tab outside it completes backwards
+  # (ViTabCompletePrevious: TabCompletePrevious, ending the edit group first so undo stays whole). Where this
+  # PSReadLine has no MenuComplete, Tab keeps vi insert mode's own ViTabCompleteNext.
+  if ([Microsoft.PowerShell.PSConsoleReadLine].GetMethod('MenuComplete')) {
+    Set-PSReadLineKeyHandler -ViMode Insert -Chord 'Tab' -Function MenuComplete
+  }
+  Set-PSReadLineKeyHandler -ViMode Insert -Chord 'Shift+Tab' -Function ViTabCompletePrevious
 } catch {
   Write-Warning "keys.ps1: $($_.Exception.Message)"
 }
