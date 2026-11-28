@@ -123,6 +123,10 @@ first time `nvm` is typed.
 - **kitty:** the font's OpenType features apply (they are given with the family); 5000 lines of scrollback, plus
   8 MB more for the pager (`kitty_mod+/`); `kitty_mod+w` asks before it closes a pane where a program runs; the tab
   bar stays hidden.
+  On macOS its app icon is the system Terminal's: `install/kitty-icon` (run by `install/terminal-and-editor`, and
+  again by `dots update` when a system update changed it) copies Terminal's own icon into kitty's configuration
+  folder as `kitty.app.icns`, which kitty applies at every start. It is Apple's artwork: git never holds it, and
+  each Mac copies its own. After kitty quits, the Dock may show the old icon until it renews its cache.
 - **Windows Terminal** (`config/windows-terminal/`): `fragment.json` adds a `pwsh` profile (PowerShell 7, FiraCode
   Nerd Font with kitty's features, Tokyo Night) and is linked into Windows Terminal's fragments folder, or copied
   there where Windows allows no link (a later run replaces a copy that differs, moving the old one aside).
