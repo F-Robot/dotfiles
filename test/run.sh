@@ -18,6 +18,7 @@
 #   7. the session launcher, with a fake kitty and a fake CLI: ids made once and reused, the panes placed,
 #      a second window refused, no start without a terminal, each team its own number, a record looked for where
 #      it is and never by a pattern made of the home folder's path.
+#   8. every case file under test/cases/ (one per piece of work) runs exactly the checks it declares.
 set -u
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 EXPECT=69      # how many checks must run and pass: a check that vanishes is a failure
@@ -269,6 +270,27 @@ team _pane second other --dry-key enter >"$T/pane-other.out" 2>&1
 expect "a pane with its own folder and no model starts there, with the default model" 'has "^would run: claude --session-id [0-9a-f-]{36} --name second-other .Read" "$T/pane-other.out" && ! has "\-\-model" "$T/pane-other.out" && has "TEAM_INDEX=3 in $H/Documents/other-project$" "$T/pane-other.out"'
 team up Bad_Name "$T/project" >"$T/team-bad.out" 2>&1; r4=$?
 expect "a name that is not small letters, digits and - is refused" '[ "$r4" = 1 ] && has "small letters, digits and -" "$T/team-bad.out" && [ ! -e "$S/Bad_Name" ]'
+
+# ---- 8. the case files: test/cases/<piece>.sh, one file per piece of work ----
+# Each file is SOURCED by this same bash, in name order, after every section above, so it has $REPO, $T, $H, $BARE,
+# expect, pass, fail, has, lnk and snapshot to hand. It makes its own made-up homes under $T, never touches the real
+# home folder, never calls exit, and sets CASE_EXPECT=<n> (how many checks it runs) before its first check. The count
+# is checked here and added to EXPECT, so a check that vanishes from a case file fails as one above does.
+for case_file in "$REPO"/test/cases/*.sh; do
+  [ -f "$case_file" ] || continue
+  case_name="test/cases/${case_file##*/}"
+  CASE_EXPECT=""
+  case_before=$((ok + bad))
+  # shellcheck disable=SC1090
+  . "$case_file"
+  case_ran=$((ok + bad - case_before))
+  if [ -z "$CASE_EXPECT" ]; then
+    fail "$case_name sets CASE_EXPECT, how many checks it runs (it ran $case_ran)"
+    continue
+  fi
+  EXPECT=$((EXPECT + CASE_EXPECT + 1))
+  expect "$case_name ran the $CASE_EXPECT checks it declares (it ran $case_ran)" '[ "$case_ran" = "$CASE_EXPECT" ]'
+done
 
 echo "RESULT: $ok TEST OK, $bad TEST FAIL (expected $EXPECT checks)"
 if [ "$KEEP" = 1 ]; then echo "kept: $T"; else rm -rf "${T:?}"; fi
