@@ -1,6 +1,8 @@
 # install/zsh-plugins.tsv: the zsh plugins, fetched by install/link at these exact commits (the ones in use on
-# 26 November 2026). Three fields, one TAB between them: the folder's name, the GitHub repository, the commit.
+# 26 November 2026; fzf-tab at its v1.3.0 release). Three fields, one TAB between them: the folder's name, the
+# GitHub repository, the commit.
 autopair	hlissner/zsh-autopair	449a7c3d095bc8f3d78cf37b9549f8bb4c383f3d
 autosuggestions	zsh-users/zsh-autosuggestions	85919cd1ffa7d2d5412f6d3fe437ebdbeeec4fc5
 fast-syntax-highlighting	zdharma-continuum/fast-syntax-highlighting	3d574ccf48804b10dca52625df13da5edae7f553
+fzf-tab	Aloxaf/fzf-tab	d7e0234614dbe5369fdd760907d12c0e05a4dccc
 system-clipboard	kutsan/zsh-system-clipboard	5f1d497ee3c215a967c0e6b9a772e73c40332d52
