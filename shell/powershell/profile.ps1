@@ -57,16 +57,21 @@ if (Test-Path -LiteralPath $dotfilesLocal) {
   if ($DOTFILES_IS_PERSON) {
     . $dotfilesLocal
   } else {
+    # A COPY of each item (name, kind, definition, options): PowerShell's own objects are live, and a function that
+    # local.ps1 redefines would show its new definition through the old object too.
+    $dotfilesCopy = { param($i) [pscustomobject]@{ Name = $i.Name; CommandType = [string]$i.CommandType; Definition = [string]$i.Definition; Options = $i.Options } }
     $dotfilesBefore = @{}
-    foreach ($dotfilesItem in @(Get-ChildItem -Path Alias:, Function:)) { $dotfilesBefore["$($dotfilesItem.CommandType) $($dotfilesItem.Name)"] = $dotfilesItem }
+    foreach ($dotfilesItem in @(Get-ChildItem -Path Alias:, Function:)) { $dotfilesBefore["$($dotfilesItem.CommandType) $($dotfilesItem.Name)"] = & $dotfilesCopy $dotfilesItem }
     . $dotfilesLocal
     $dotfilesAfter = @{}
-    foreach ($dotfilesItem in @(Get-ChildItem -Path Alias:, Function:)) { $dotfilesAfter["$($dotfilesItem.CommandType) $($dotfilesItem.Name)"] = $dotfilesItem }
+    foreach ($dotfilesItem in @(Get-ChildItem -Path Alias:, Function:)) { $dotfilesAfter["$($dotfilesItem.CommandType) $($dotfilesItem.Name)"] = & $dotfilesCopy $dotfilesItem }
     foreach ($dotfilesKey in @($dotfilesAfter.Keys)) {       # made or changed by local.ps1: taken away
       $dotfilesOld = $dotfilesBefore[$dotfilesKey]
       if ($dotfilesOld -and $dotfilesOld.Definition -eq $dotfilesAfter[$dotfilesKey].Definition) { continue }
       $dotfilesItem = $dotfilesAfter[$dotfilesKey]
-      Get-ChildItem -Path "$($dotfilesItem.CommandType):" | Where-Object { $_.Name -eq $dotfilesItem.Name } | Remove-Item -Force
+      try {
+        Get-ChildItem -Path "$($dotfilesItem.CommandType):" | Where-Object { $_.Name -eq $dotfilesItem.Name } | Remove-Item -Force -ErrorAction Stop
+      } catch { Write-Warning "profile.ps1: $($dotfilesItem.Name) from local.ps1 could not be taken away: $($_.Exception.Message)" }
     }
     foreach ($dotfilesKey in @($dotfilesBefore.Keys)) {      # changed or removed by local.ps1: as it was before
       $dotfilesOld = $dotfilesBefore[$dotfilesKey]
@@ -79,7 +84,7 @@ if (Test-Path -LiteralPath $dotfilesLocal) {
         }
       } catch { Write-Warning "profile.ps1: $($dotfilesOld.Name) could not be put back: $($_.Exception.Message)" }
     }
-    Remove-Variable -Name dotfilesBefore, dotfilesAfter, dotfilesItem, dotfilesKey, dotfilesOld -ErrorAction Ignore
+    Remove-Variable -Name dotfilesCopy, dotfilesBefore, dotfilesAfter, dotfilesItem, dotfilesKey, dotfilesOld -ErrorAction Ignore
   }
 }
 Remove-Variable -Name dotfilesLocal -ErrorAction Ignore
