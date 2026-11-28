@@ -1,11 +1,11 @@
 # shell/shared/node.sh: read by BOTH shells, interactive or not (zsh's zshenv reads it for zsh scripts too), so a
 # script and an agent find node as a person does. Self-contained: it needs nothing read before it. nvm itself is
-# never read here, except once, in an interactive shell, to make the default's cache.
+# NEVER read here: it is read the first time `nvm` is typed.
 #
 # 1. THE DEFAULT. Reading nvm.sh and choosing nvm's default takes most of a shell's start (a quarter of a second
-#    here), so the default node's folder goes on the PATH from a cache, and nvm is read the first time `nvm` is
-#    typed. An interactive shell makes the cache again, the slow way and once, when nvm's aliases or its installed
-#    versions are newer than the cache.
+#    here), so nvm's `default` is followed through its alias files to the newest installed match, as nvm would,
+#    and kept in a cache. Any shell makes the cache again when nvm's aliases or its installed versions are newer
+#    than it (right after `nvm install` or a new default, an agent's script finds the new node at once).
 # 2. THE FOLDER'S .nvmrc. A .nvmrc in the folder the shell starts in, or in any folder above it, chooses the node
 #    instead, read the way nvm reads it (comments and key=value lines left out; one version line) and matched
 #    against the INSTALLED versions only: N, N.M or N.M.P takes the newest installed that is it or starts with it;
@@ -149,26 +149,20 @@ if [ -z "${_DOTS_NODE_READ:-}" ]; then
        && ! [ "$NVM_DIR/versions/node" -nt "$_nv_cache" ]; then
       read -r _nv_bin <"$_nv_cache"
     fi
-    if [ -n "$_nv_bin" ] && [ -x "$_nv_bin/node" ]; then
-      _DOTS_NVM_SH="$_nv_sh"
-      # nvm <anything>: read nvm itself now, then run the command
-      nvm() {
-        unset -f nvm
-        . "$_DOTS_NVM_SH"
-        nvm "$@"
-      }
-    else
-      _nv_bin=
-      case $- in
-        *i*)
-          . "$_nv_sh"
-          if [ -n "${NVM_BIN:-}" ] && [ -x "$NVM_BIN/node" ]; then
-            _nv_bin="$NVM_BIN"
-            mkdir -p "${_nv_cache%/*}" && printf '%s\n' "$NVM_BIN" >|"$_nv_cache"
-          fi
-          ;;
-      esac
+    if [ -z "$_nv_bin" ] || [ ! -x "$_nv_bin/node" ]; then
+      if _nv_bin="$(_dots_node_resolve default)"; then
+        mkdir -p "${_nv_cache%/*}" && printf '%s\n' "$_nv_bin" >|"$_nv_cache"
+      else
+        _nv_bin=                       # no default set, or it names a version that is not installed
+      fi
     fi
+    _DOTS_NVM_SH="$_nv_sh"
+    # nvm <anything>: read nvm itself now, then run the command
+    nvm() {
+      unset -f nvm
+      . "$_DOTS_NVM_SH"
+      nvm "$@"
+    }
     _DOTS_NODE_DEFAULT_BIN="$_nv_bin"
     _DOTS_NODE_BIN=
     [ -n "$_nv_bin" ] && _dots_path_out "$_nv_bin"     # placed again just below, as the default or not at all

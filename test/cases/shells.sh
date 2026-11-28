@@ -79,12 +79,13 @@ expect "M1: the override is not handed down to a child shell" '[ "$(p_zsh "zsh -
 # ---- S1: nvm is read on its first use; the inits come from a cache ----
 reads() { cat "$SH/nvm-reads" 2>/dev/null | wc -l | tr -d ' '; }
 rm -f "$SH/nvm-reads" "$SH/starship-runs" "$SH/.cache/dotfiles/nvm-default-bin" "$SH/.cache/dotfiles/starship.zsh"
+: >"$SH/nvm-reads"      # the fake nvm appends to it; a person's zsh (noclobber) creates no file on an append
 p_zsh 'true' >/dev/null 2>&1; p_bash 'true' >/dev/null 2>&1; r1="$(reads)"
 p_zsh 'true' >/dev/null 2>&1; p_bash 'true' >/dev/null 2>&1; r2="$(reads)"
-expect "S1: once its cache exists, a start reads nvm.sh no more, and node 26 is on the PATH at once" '[ "$r1" = 1 ] && [ "$r2" = 1 ] && [ "$(p_zsh "node" 2>/dev/null)" = v26.0.0 ] && [ "$(p_bash "node" 2>/dev/null)" = v26.0.0 ]'
+expect "S1: no start reads nvm.sh (with or without the cache), and node 26 is on the PATH at once" '[ "$r1" = 0 ] && [ "$r2" = 0 ] && [ "$(p_zsh "node" 2>/dev/null)" = v26.0.0 ] && [ "$(p_bash "node" 2>/dev/null)" = v26.0.0 ]'
 expect "S1: the first nvm command reads nvm and answers" '[ "$(p_zsh "nvm current" 2>/dev/null)" = "nvm current" ] && [ "$(reads)" = $((r2+1)) ]'
-sleep 1; touch "$SH/.nvm/alias/default"; p_zsh 'true' >/dev/null 2>&1
-expect "S1: a changed nvm alias makes the cache again (nvm read once more)" '[ "$(reads)" = $((r2+2)) ]'
+sleep 1; echo 24 >"$SH/.nvm/alias/default"; d24="$(p_zsh "node" 2>/dev/null)"; sleep 1; echo 26 >"$SH/.nvm/alias/default"
+expect "S1: a changed nvm default makes the cache again at the next start, from the alias files (nvm not read)" '[ "$d24" = v24.12.0 ] && [ "$(p_zsh "node" 2>/dev/null)" = v26.0.0 ] && [ "$(reads)" = $((r2+1)) ]'
 s1="$(grep -c 'init zsh' "$SH/starship-runs" 2>/dev/null)"; p_zsh 'true' >/dev/null 2>&1; s2="$(grep -c 'init zsh' "$SH/starship-runs" 2>/dev/null)"
 expect "S1: starship's init is run once and then read from the cache" '[ "${s1:-0}" -ge 1 ] && [ "$s2" = "$s1" ]'
 expect "S4: the right prompt is empty when starship's configuration has none" '[ -z "$(p_zsh "print -r -- \$RPROMPT" 2>/dev/null)" ]'
