@@ -2,7 +2,7 @@
 # test/run.sh, which gives it expect, has, lnk, snapshot, REPO, T, H and BARE. Every check runs in made-up home
 # folders, with fake package managers where one is called: nothing is installed and nothing is fetched.
 
-CASE_EXPECT=41
+CASE_EXPECT=42
 
 # ---- an --undo that cannot finish keeps its record, says FAILED, ends non-zero; the next --undo finishes it ----
 H8="$T/home8"; mkdir -p "$H8/.config/kitty"; echo old >"$H8/.config/kitty/kitty.conf"; echo "export MINE=1" >"$H8/.zshrc"
@@ -157,3 +157,8 @@ if command -v pwsh >/dev/null 2>&1; then
 else
   expect "both Windows scripts parse in pwsh (SKIPPED: no pwsh on this machine; only their text is checked)" '[ -f "$W" ] && [ -f "$WD" ]'
 fi
+
+# ---- dots reads node's pin from the list's pin field ----
+mkdir -p "$D13/home/.nvm"; printf 'nvm() { echo "nvm $*" >>"%s/calls.log"; }\n' "$D13" >"$D13/home/.nvm/nvm.sh"
+p5_dots update --dry-run >"$D13/dry-node.out" 2>&1
+expect "dots update installs the node the list pins when it is not there (a dry run says nvm install with the pin)" 'has "nvm install $(awk -F"\t" "\$1==\"node\"{print \$7}" "$REPO/deps/list.tsv")" "$D13/dry-node.out"'
