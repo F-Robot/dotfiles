@@ -7,22 +7,23 @@
 $dotfilesInit = Get-DotfilesInit -Name 'starship' -Program 'starship' -Arguments @('init', 'powershell', '--print-full-init')
 if ($dotfilesInit) { . $dotfilesInit }
 
-# fzf's keys, through the PSFzf module where it is installed: ctrl-t a file, ctrl-r the history (unless atuin, below,
-# takes ctrl-r). Only with a console: PSFzf binds PSReadLine keys.
-if (-not [Console]::IsOutputRedirected -and (Get-DotfilesProgram 'fzf')) {
-  Import-Module -Name PSFzf -ErrorAction Ignore
-  if (Get-Module -Name PSFzf) {
-    if (Get-DotfilesProgram 'atuin') {
-      Set-PsFzfOption -PSReadlineChordProvider 'Ctrl+t'
-    } else {
-      Set-PsFzfOption -PSReadlineChordProvider 'Ctrl+t' -PSReadlineChordReverseHistory 'Ctrl+r'
+# The keys of the history and of fzf bind PSReadLine keys: only with a console. ctrl-r has ONE owner: atuin where
+# its start code loads (it binds ctrl-r; --disable-up-arrow leaves the arrows to the search by what is typed, as
+# keys.ps1 and zsh have them), else fzf's history through PSFzf.
+$dotfilesAtuin = $null
+if (-not [Console]::IsInputRedirected -and -not [Console]::IsOutputRedirected) {
+  $dotfilesAtuin = Get-DotfilesInit -Name 'atuin' -Program 'atuin' -Arguments @('init', 'powershell', '--disable-up-arrow')
+  if ($dotfilesAtuin) { . $dotfilesAtuin }
+
+  # fzf's keys, through the PSFzf module where it is installed: ctrl-t a file, and ctrl-r unless atuin took it
+  if (Get-DotfilesProgram 'fzf') {
+    Import-Module -Name PSFzf -ErrorAction Ignore
+    if (Get-Module -Name PSFzf) {
+      if ($dotfilesAtuin) { Set-PsFzfOption -PSReadlineChordProvider 'Ctrl+t' }
+      else { Set-PsFzfOption -PSReadlineChordProvider 'Ctrl+t' -PSReadlineChordReverseHistory 'Ctrl+r' }
     }
   }
 }
-
-# atuin: the history, searched on ctrl-r (the arrows stay the search by what is typed, as in keys.ps1)
-$dotfilesInit = Get-DotfilesInit -Name 'atuin' -Program 'atuin' -Arguments @('init', 'powershell', '--disable-up-arrow')
-if ($dotfilesInit) { . $dotfilesInit }
 
 # direnv: a folder's own environment, from its .envrc
 $dotfilesInit = Get-DotfilesInit -Name 'direnv' -Program 'direnv' -Arguments @('hook', 'pwsh')
@@ -32,4 +33,4 @@ if ($dotfilesInit) { . $dotfilesInit }
 $dotfilesInit = Get-DotfilesInit -Name 'zoxide' -Program 'zoxide' -Arguments @('init', 'powershell')
 if ($dotfilesInit) { . $dotfilesInit }
 
-Remove-Variable -Name dotfilesInit -ErrorAction Ignore
+Remove-Variable -Name dotfilesInit, dotfilesAtuin -ErrorAction Ignore
