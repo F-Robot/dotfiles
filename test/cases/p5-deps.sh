@@ -2,7 +2,7 @@
 # test/run.sh, which gives it expect, has, lnk, snapshot, REPO, T, H and BARE. Every check runs in made-up home
 # folders, with fake package managers where one is called: nothing is installed and nothing is fetched.
 
-CASE_EXPECT=54
+CASE_EXPECT=59
 
 # ---- an --undo that cannot finish keeps its record, says FAILED, ends non-zero; the next --undo finishes it ----
 H8="$T/home8"; mkdir -p "$H8/.config/kitty"; echo old >"$H8/.config/kitty/kitty.conf"; echo "export MINE=1" >"$H8/.zshrc"
@@ -119,7 +119,7 @@ expect "install/macos-defaults --apply without a terminal refuses and writes not
 # ---- the one list and its scripts (these checks came from test/run.sh's section 6 when the list grew to nine
 # fields: name group check macos debian windows pin need why) ----
 L="$REPO/deps/list.tsv"
-expect "every row of the list has nine fields, a known group and a known need" '[ -z "$(awk -F"\t" "!/^#/ && NF>0 && (NF!=9 || \$2 !~ /^(core|shell|editor|apps|work)\$/ || \$8 !~ /^(required|optional)\$/)" "$L")" ] && [ "$(awk -F"\t" "!/^#/ && NF==9" "$L" | wc -l | tr -d " ")" -ge 40 ]'
+expect "every row of the list has nine fields, a known group and a known need" '[ -z "$(awk -F"\t" "!/^#/ && NF>0 && (NF!=9 || \$2 !~ /^(core|shell|editor|apps|desktop|work)\$/ || \$8 !~ /^(required|optional)\$/)" "$L")" ] && [ "$(awk -F"\t" "!/^#/ && NF==9" "$L" | wc -l | tr -d " ")" -ge 40 ]'
 expect "every way the list names is one the scripts know (macOS, Debian, Windows)" '[ -z "$(awk -F"\t" "!/^#/ && NF==9 && \$4 !~ /^(brew:|cask:|npm:|special:|psmodule:|system\$|-\$)/" "$L")" ] && [ -z "$(awk -F"\t" "!/^#/ && NF==9 && \$5 !~ /^(apt:|npm:|special:|psmodule:|-\$)/" "$L")" ] && [ -z "$(awk -F"\t" "!/^#/ && NF==9 && \$6 !~ /^(winget:|scoop:|npm:|special:|psmodule:|system\$|-\$)/" "$L")" ]'
 miss9=""
 for s in $(awk -F'\t' '!/^#/ && NF==9 && $4 ~ /^special:/{split($4,a,":"); print a[2]}' "$L" | sort -u); do grep -q "^special_$s() " "$REPO/deps/dependencies-macos.zsh" || miss9="$miss9 macos:$s"; done
@@ -222,3 +222,21 @@ expect "dots update names an installed formula Homebrew skips as untrusted and t
 p5_brew16_reset; p5_dots16 "$D16/yes" doctor >"$D16/doc-bad.out" 2>&1; p5_doc_link="$(readlink "$P16/opt/openssl")"
 ln -sfn ../Cellar/openssl@3/3.6.3 "$P16/opt/openssl"; p5_dots16 "$D16/yes" doctor >"$D16/doc-ok.out" 2>&1
 expect "dots doctor checks the driver's OpenSSL link whenever the driver is installed, and changes nothing" '[ "$p5_doc_link" = ../Cellar/openssl@4/4.1.0 ] && has "^PROBLEM .*openssl@4" "$D16/doc-bad.out" && has "^ok     the SQL Server driver.s OpenSSL" "$D16/doc-ok.out"'
+
+# ---- the tools in daily use that were missing, and the desktop group (the work's apps) ----
+expect "the list holds aws, fileicon and xleak, each from Homebrew on macOS, with its Windows id where winget has one" 'has "^awscli	work	aws	brew:awscli	special:awscli	winget:Amazon.AWSCLI	[0-9]" "$L" && has "^fileicon	shell	fileicon	brew:fileicon	-	-	-	" "$L" && has "^xleak	work	xleak	brew:xleak	-	winget:bgreenwell.xleak	-	optional	" "$L" && ! has "ast-grep/napi" "$L"'
+expect "the desktop group holds the work's apps, each optional, a Homebrew cask, its app's path and its winget id" '[ "$(awk -F"\t" "\$2==\"desktop\" && \$8==\"optional\" && \$4 ~ /^cask:/ && \$3 ~ /^path:\/Applications\/.*\.app\|winget:/ && \$6 ~ /^winget:/" "$L" | wc -l | tr -d " ")" = 11 ] && [ -z "$(awk -F"\t" "\$2==\"desktop\" && \$8 != \"optional\"" "$L")" ]'
+D17="$T/desktop17"; mkdir -p "$D17/fake" "$D17/home"
+printf '#!/bin/sh\necho "brew $*" >>"%s/brew.log"\nexit 0\n' "$D17" >"$D17/fake/brew"; chmod +x "$D17/fake/brew"
+{ printf 'made-up app\tdesktop\tpath:/Applications/No Such App.app|winget:No.Such\tcask:no-such-app\t-\twinget:No.Such\t-\toptional\ta test row\n'
+  printf 'made-up extra\tshell\tno-such-command-xyz\tbrew:no-such\t-\t-\t-\toptional\ta test row\n'; } >"$D17/list.tsv"
+env -i HOME="$D17/home" PATH="$D17/fake:$BARE" DEPS_TEST=1 DEPS_NO_BREW=1 DEPS_LIST="$D17/list.tsv" zsh "$REPO/deps/dependencies-macos.zsh" --only desktop,shell >"$D17/only.out" 2>&1
+expect "--only desktop installs the desktop group's optional apps; another group's optional rows still wait for --with-optional" 'has "^brew install --cask no-such-app$" "$D17/brew.log" && ! has "no-such$" "$D17/brew.log" && has "optional  made-up extra" "$D17/only.out"'
+D18="$T/aws18"; mkdir -p "$D18/fake" "$D18/fixtures/aws" "$D18/home"
+printf '#!/bin/sh\nout=""; url=""\nwhile [ $# -gt 0 ]; do case "$1" in -o) out="$2"; shift ;; http*) url="$1" ;; esac; shift; done\necho "$url" >>"%s/curl.log"\nf="%s/${url##*/}"\n[ -f "$f" ] || exit 22\nif [ -n "$out" ]; then cp "$f" "$out"; else cat "$f"; fi\n' "$D18" "$D18/fixtures" >"$D18/fake/curl"; chmod +x "$D18/fake/curl"
+printf '#!/bin/sh\necho "install $*" >>"%s/install.log"\nwhile [ $# -gt 0 ]; do case "$1" in -b) mkdir -p "$2"; printf "#!/bin/sh\\n" >"$2/aws"; chmod +x "$2/aws"; shift ;; esac; shift; done\n' "$D18" >"$D18/fixtures/aws/install"; chmod +x "$D18/fixtures/aws/install"
+(cd "$D18/fixtures" && zip -q -r awscli-exe-linux-x86_64-2.42.5.zip aws)
+printf 'awscli\twork\taws\tbrew:awscli\tspecial:awscli\twinget:Amazon.AWSCLI\t2.42.5\trequired\ta test row\n' >"$D18/list.tsv"
+env -i HOME="$D18/home" PATH="$D18/fake:$BARE" DEPS_TEST=1 DEPS_ARCH=x86_64 DEPS_LIST="$D18/list.tsv" /bin/bash "$REPO/deps/dependencies-debian.bash" >"$D18/out" 2>&1
+expect "Debian's aws comes from Amazon's own v2 installer at the row's pin, into ~/.local without sudo" 'has "^https://awscli.amazonaws.com/awscli-exe-linux-x86_64-2.42.5.zip$" "$D18/curl.log" && has "^install -i $D18/home/.local/aws-cli -b $D18/home/.local/bin" "$D18/install.log" && has "installed: awscli" "$D18/out"'
+expect "the Windows script finds an app by its winget id, and takes the desktop group's optional rows with -Only desktop" 'has "winget list --exact --id" "$W" && has "desktop" "$W"'
