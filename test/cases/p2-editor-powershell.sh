@@ -63,7 +63,7 @@ else
   p2_marks_posix="$p2_marks_ps"   # before the POSIX guard is merged: PowerShell's own list must name at least the one below
 fi
 p2_mark="# made by the dotfiles' install/link: edit the repository, not this file"
-CASE_EXPECT=$((CASE_EXPECT + 9))
+CASE_EXPECT=$((CASE_EXPECT + 10))
 
 expect "PowerShell: the root file reads env and path for every shell, then aliases, functions, keys and tools for a person only, and local.ps1 last" \
   'p2_profile_order'
@@ -81,6 +81,11 @@ expect "PowerShell: local.ps1 is ignored by git, and local.example.ps1 says what
   'git -C "$REPO" check-ignore -q local.ps1 && has "local\.ps1" "$p2_ps/local.example.ps1"'
 expect "PowerShell: install/link.ps1 writes its stubs with install/link's own mark line, and never links Windows Terminal's settings.json (it rewrites that file itself)" \
   'has "^\\\$MARK = \"$p2_mark\"" "$REPO/install/link.ps1" && has "TerminalSettings" "$REPO/install/link.ps1" && ! grep -qE "To = .[^#]*settings\.json" "$REPO/install/link.ps1"'
+p2_line_of() { grep -n -F -- "$1" "$2" 2>/dev/null | head -1 | cut -d: -f1; }
+p2_atuin="$(p2_line_of "'init', 'powershell', '--disable-up-arrow'" "$p2_ps/tools.ps1")"
+p2_psfzf="$(p2_line_of "Import-Module -Name PSFzf" "$p2_ps/tools.ps1")"
+expect "PowerShell: ctrl-r has ONE owner: atuin's start code loads first, and PSFzf takes ctrl-r only when it did not" \
+  '[ -n "$p2_atuin" ] && [ -n "$p2_psfzf" ] && [ "$p2_atuin" -lt "$p2_psfzf" ] && has "if \(\\\$dotfilesAtuin\) \{ Set-PsFzfOption -PSReadlineChordProvider .Ctrl\+t. \}" "$p2_ps/tools.ps1"'
 p2_pester="PowerShell: the Pester tests of test/powershell pass"
 if ! command -v pwsh >/dev/null 2>&1; then
   p2_pester="$p2_pester (SKIPPED: pwsh is not installed here)"; p2_pester_run=skip
