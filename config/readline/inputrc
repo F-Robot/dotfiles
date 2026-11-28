@@ -21,4 +21,14 @@ $if Bash
   set keymap vi-command
   "k": history-search-backward
   "j": history-search-forward
+
+  # Tab and shift+tab step through the choices, as zsh's menu does. The first Tab puts in what every choice shares
+  # and lists them (show-all-if-ambiguous); each next Tab puts in the next choice, shift+tab the one before.
+  # Readline 7.0 and later; macOS's own bash 3.2 leaves this block out and keeps Tab as it was.
+  $if version >= 7.0
+    set menu-complete-display-prefix on
+    set keymap vi-insert
+    "\C-i": menu-complete
+    "\e[Z": menu-complete-backward
+  $endif
 $endif

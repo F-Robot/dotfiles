@@ -14,6 +14,12 @@ bindkey -M viins '^[[A' up-line-or-beginning-search '^[OA' up-line-or-beginning-
 bindkey -M viins '^[[B' down-line-or-beginning-search '^[OB' down-line-or-beginning-search
 bindkey -M vicmd 'k' up-line-or-beginning-search 'j' down-line-or-beginning-search
 
+# Shift+tab (the terminal sends ESC [ Z): in the completion menu, back one choice; at the prompt, the menu from its
+# last choice. The menu's keymap comes with zsh/complist, loaded here because completion.zsh is read after this file.
+zmodload zsh/complist
+bindkey -M menuselect '^[[Z' reverse-menu-complete
+bindkey -M viins '^[[Z' reverse-menu-complete
+
 # The line in the editor: ctrl-x ctrl-e in both modes. `v` stays visual mode (the clipboard plugin's `y` needs
 # it). No alt-key in insert mode: ESC would wait for a second key before normal mode.
 bindkey -M viins '^X^E' edit-command-line

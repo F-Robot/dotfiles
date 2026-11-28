@@ -16,7 +16,7 @@ if [ "$(type -t expect 2>/dev/null)" != function ]; then          # run alone: t
   _shells_alone=1
 fi
 
-CASE_EXPECT=45
+CASE_EXPECT=50
 
 # ---- the made-up home and its tools ----
 SH="$T/home-shells"; SB="$SH/fakebin"
@@ -157,6 +157,39 @@ expect "F2: with no cache, a bash script and a zsh -c find the default's node, a
 
 # ---- an optional tool's aliases only where the tool is (the review's L1) ----
 expect "L1: no pm2 aliases where pm2 is not installed" '! p_zsh "alias pg" >/dev/null 2>&1 && ! p_bash "alias pl" >/dev/null 2>&1'
+
+# ---- shift+tab goes back through the completion choices (his report of 28 Nov) ----
+# rl_tab <bash>: what that bash binds Tab and shift+tab to in vi's insert mode after it reads the readline file.
+rl_tab() {
+  env -i HOME="$SH" TERM=xterm-256color PATH=/usr/bin:/bin INPUTRC="$REPO/config/readline/inputrc" "$1" --norc -i \
+    -c 'bind -m vi-insert -p' 2>&1 | grep -E '^"\\C-i"|^"\\e\[Z"|warning|readline:'
+}
+# rl_menu_block: the Tab-cycling lines stand inside a "$if version >= 7.0" block, so an older readline skips them.
+rl_menu_block() {
+  awk '
+    /^[ \t]*\$if version >= 7\.0/ { v = 1; next }
+    /^[ \t]*\$endif/ { v = 0 }
+    v && /^[ \t]*set menu-complete-display-prefix on/ { d = 1 }
+    v && /^[ \t]*set keymap vi-insert/ { k = 1 }
+    v && /^[ \t]*"\\C-i": menu-complete$/ { t = 1 }
+    v && /^[ \t]*"\\e\[Z": menu-complete-backward$/ { b = 1 }
+    END { exit !(d && k && t && b) }' "$REPO/config/readline/inputrc"
+}
+expect "shift+tab: zsh's completion menu goes back one choice, and in insert mode it starts the menu from the end" '[ "$(k menuselect "^[[Z")" = reverse-menu-complete ] && [ "$(k viins "^[[Z")" = reverse-menu-complete ]'
+expect "shift+tab: with fzf-tab, its list moves down on Tab and up on shift+tab (said in plugins.zsh, inside fzf-tab's block)" 'awk "/fzf-tab.plugin.zsh/{f=1} f && /^fi/{f=0} f && /zstyle .:fzf-tab:\\*. fzf-bindings .tab:down. .btab:up./{ok=1} END{exit !ok}" "$REPO/shell/zsh/plugins.zsh"'
+expect "shift+tab: the readline file cycles with Tab and goes back with shift+tab, in vi insert mode, inside a readline 7.0 block" 'rl_menu_block'
+OB=""; for b in /bin/bash /usr/bin/bash; do [ -x "$b" ] && [ "$("$b" -c 'echo ${BASH_VERSINFO[0]}')" = 3 ] && OB="$b" && break; done
+if [ -n "$OB" ]; then
+  expect "shift+tab: macOS's bash 3.2 skips that block: Tab still lists the choices, no complaint" '[ "$(rl_tab "$OB")" = "\"\\C-i\": complete" ]'
+else
+  pass "shift+tab: macOS's bash 3.2 skips that block (SKIPPED: no bash 3.2 here)"
+fi
+NB=""; for b in /opt/homebrew/bin/bash /usr/local/bin/bash /usr/bin/bash /bin/bash; do [ -x "$b" ] && [ "$("$b" -c 'echo ${BASH_VERSINFO[0]}')" -ge 5 ] 2>/dev/null && NB="$b" && break; done
+if [ -n "$NB" ]; then
+  expect "shift+tab: a bash 5 binds Tab to menu-complete and shift+tab to menu-complete-backward, no complaint" '[ "$(rl_tab "$NB" | sort | tr "\n" " ")" = "\"\\C-i\": menu-complete \"\\e[Z\": menu-complete-backward " ]'
+else
+  pass "shift+tab: a bash 5 binds Tab to menu-complete and shift+tab to menu-complete-backward (SKIPPED: no bash 5 here)"
+fi
 
 # ---- every shell file of this case parses in both shells ----
 expect "the shells' files parse (bash 3.2 for the shared ones, zsh for all)" '( for f in "$REPO"/shell/shared/*.sh "$REPO"/shell/bash/*.sh "$REPO/shell/bash/bashrc"; do /bin/bash -n "$f" || exit 1; done; for f in "$REPO"/shell/shared/*.sh "$REPO"/shell/zsh/*.zsh "$REPO/shell/zsh/zshrc"; do zsh -n "$f" || exit 1; done )'

@@ -8,6 +8,9 @@ typeset -g ZSH_PLUGINS="$XDG_DATA_HOME/zsh/plugins"
 if [[ -r "$ZSH_PLUGINS/fzf-tab/fzf-tab.plugin.zsh" ]] && has_cmd fzf; then
   source "$ZSH_PLUGINS/fzf-tab/fzf-tab.plugin.zsh"
   zstyle ':completion:*' menu no
+  # Tab moves down its list, shift+tab up: fzf-tab's own defaults at the pinned commit (lib/-ftb-fzf), said here so
+  # a later pin keeps them.
+  zstyle ':fzf-tab:*' fzf-bindings 'tab:down' 'btab:up'
 fi
 
 # zsh-autopair: insert or delete brackets, parens, quotes in pair.
