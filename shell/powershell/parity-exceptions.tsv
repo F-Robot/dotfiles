@@ -1,0 +1,12 @@
+# shell/powershell/parity-exceptions.tsv: names the POSIX shells define and PowerShell does not, each with its reason
+# (the name, ONE tab, the reason). test/cases/p2-editor-powershell.sh holds every other alias, function and export
+# of the POSIX shells in shell/powershell.
+has_cmd	path.sh's helper: PowerShell asks Get-Command
+path_add	path.sh's helper: path.ps1 has Add-DotfilesPath
+nvm	a POSIX shell function: path.ps1 puts nvm's default node on the PATH, and nvm itself runs in bash or zsh
+zle-keymap-select	zsh's line editor hook: keys.ps1 gives PSReadLine its own handler for the mode
+zle-line-init	zsh's line editor hook: keys.ps1 gives PSReadLine its own handler for the mode
+gs	gone from the POSIX shells too (it hid Ghostscript's gs): git's status is gst
+gr	gone from the POSIX shells too: it threw work away in one word
+ge	gone from the POSIX shells too: it threw work away in one word
+grm	gone from the POSIX shells too: it took every file out of git in one word
