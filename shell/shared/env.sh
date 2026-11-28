@@ -34,8 +34,8 @@ if [ -d "$XDG_CONFIG_HOME/gnupg" ]; then
   export GNUPGHOME="$XDG_CONFIG_HOME/gnupg"
 fi
 
-# fzf
-export FZF_DEFAULT_COMMAND='fd --no-ignore'
+# fzf: its lists hold hidden files too, leave .git out and keep git's own ignore files (so no node_modules)
+export FZF_DEFAULT_COMMAND='fd --type f --hidden --exclude .git'
 export FZF_DEFAULT_COLORS='--color=dark,fg:-1,bg:-1,hl:4,fg+:7,bg+:8,gutter:-1,hl+:4,info:8,border:8,prompt:4,pointer:3,marker:3,spinner:8,header:6'
 export FZF_DEFAULT_OPTS="\
     $FZF_DEFAULT_COLORS \
@@ -49,7 +49,7 @@ export FZF_DEFAULT_OPTS="\
     --no-bold \
     --bind='ctrl-f:half-page-down' \
     --bind='ctrl-b:half-page-up'"
-export FZF_CTRL_T_COMMAND='fd --hidden --color always --type f'
+export FZF_CTRL_T_COMMAND='fd --type f --hidden --exclude .git --color always'
 export FZF_CTRL_T_OPTS='--layout reverse --ansi'
 export FZF_CTRL_R_OPTS='--layout reverse --ansi'
 
