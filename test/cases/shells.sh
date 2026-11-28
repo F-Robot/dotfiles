@@ -16,7 +16,7 @@ if [ "$(type -t expect 2>/dev/null)" != function ]; then          # run alone: t
   _shells_alone=1
 fi
 
-CASE_EXPECT=60
+CASE_EXPECT=61
 
 # ---- the made-up home and its tools ----
 SH="$T/home-shells"; SB="$SH/fakebin"
@@ -225,6 +225,9 @@ expect "C: the same file moved with mv (its size and date kept): the cache is ma
 zr3="$(z_runs)"; { cat "$T/zoxide-fake"; echo '# a newer release'; } >"$SH/.cargo/bin/zoxide"; touch -t 201901010000 "$SH/.cargo/bin/zoxide"
 z_from >/dev/null; zr4="$(z_runs)"
 expect "C: the file replaced in place by one with an OLDER date (a Homebrew bottle keeps its build's date): made again" '[ "$zr4" = $((zr3 + 2)) ]'
+printf '#!/bin/sh\necho "$*" >>"$HOME/zoxide-runs"\n' >"$SH/.cargo/bin/zoxide"; touch -t 201801010000 "$SH/.cargo/bin/zoxide"
+z5="$(z_from | tr -d '\n')"
+expect "C: a tool whose start code is now empty (a failing init) leaves no cache: the old code is not served again" '[ -z "$z5" ] && [ ! -e "$SH/.cache/dotfiles/zoxide.zsh" ] && [ ! -e "$SH/.cache/dotfiles/zoxide.bash" ]'
 rm -f "$SB/zoxide" "$SH/.cargo/bin/zoxide" "$SH/zoxide-runs" "$SH/.cache/dotfiles/zoxide."*
 
 # ---- G: key bindings only where there is a line editor (fzf's and atuin's start code needs one) ----
