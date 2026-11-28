@@ -331,6 +331,9 @@ team template                            prints the default template, to copy an
 ~/.dotfiles/install/link --undo         THE WAY BACK: reverses every run; the home folder is as it was
 ```
 
+"As it was" leaves out what the shells made by themselves since, all of it caches that are safe to delete:
+`~/.cache/dotfiles/` (each tool's start code, node's default) and zsh's `~/.local/share/zsh/zcompdump*`.
+
 `link` never deletes or overwrites anything of yours. A file, a folder or a link in its way is moved beside itself
 as `<name>.before-dotfiles-<date and time>`. Each run writes its steps down in `~/.local/state/dotfiles/`, and
 `--undo` reverses exactly those steps, for every run, the newest first. If something of yours changed after the
