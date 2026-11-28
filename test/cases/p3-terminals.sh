@@ -1,7 +1,7 @@
 # test/cases/p3-terminals.sh: the terminals (kitty, Windows Terminal) and the team launcher.
 # Sourced by test/run.sh (bash 3.2 or later): it has $REPO, $T, $BARE, expect, pass, fail and has to hand. It makes
 # its own folders under $T/p3 and never touches the real home folder.
-CASE_EXPECT=17
+CASE_EXPECT=19
 P3="$T/p3"; mkdir -p "$P3"
 KC="$REPO/config/kitty"
 FONTS="$KC/config/fonts.conf"
@@ -61,7 +61,7 @@ case "\$4" in
 esac
 EOF
 chmod +x "$P3F/kitty" "$P3F/kitten"
-p3_team() { env -i HOME="$P3/home" PATH="$BARE" TEAM_KITTY="$P3F/kitty" TEAM_KITTEN="$P3F/kitten" "$@"; }
+p3_team() { env -i HOME="$P3/home" PATH="$BARE" XDG_RUNTIME_DIR="$T/run" TEAM_KITTY="$P3F/kitty" TEAM_KITTEN="$P3F/kitten" "$@"; }
 p3_team zsh "$REPO/bin/team" up p3 "$P3/project" >"$P3/up.out" 2>&1
 p3_team KITTY_LISTEN_ON="unix:$P3/the-window.sock" zsh "$REPO/bin/team" _pane p3 lead --dry-key enter >"$P3/pane.out" 2>&1
 expect "the launcher passes no pane's program the window's socket (the team's password, checked below, guards the window)" \
@@ -154,7 +154,7 @@ case " $* " in
 esac
 EOF
 sed -i.bak "s#@DIR@#$P3K#g" "$P3K/kitty" "$P3K/kitten"; chmod +x "$P3K/kitty" "$P3K/kitten"
-p3k() { env -i HOME="$P3K/home" PATH="$BARE" TEAM_KITTY="$P3K/kitty" TEAM_KITTEN="$P3K/kitten" "$@"; }
+p3k() { env -i HOME="$P3K/home" PATH="$BARE" XDG_RUNTIME_DIR="$T/run" TEAM_KITTY="$P3K/kitty" TEAM_KITTEN="$P3K/kitten" "$@"; }
 p3k zsh "$REPO/bin/team" up keyed "$P3K/project" >"$P3K/up.out" 2>&1
 KS="$P3K/home/.local/state/team/keyed"
 p3_pw="$(cat "$KS/remote-control.password" 2>/dev/null)"
@@ -167,6 +167,16 @@ expect "every command of the launcher gives kitten the team's password file and 
 p3k KITTY_PUBLIC_KEY="key-from-the-pane" zsh "$REPO/bin/team" _pane keyed lead --dry-key enter >"$P3K/pane.out" 2>&1
 expect "a pane hands the window's public key to the launcher, in the team's state with mode 600" \
   '[ "$(cat "$KS/public-key")" = "key-from-the-pane" ] && [ "$(ls -l "$KS/public-key" | cut -c1-10)" = "-rw-------" ]'
+expect "a team's socket sits in the user's own short folder (XDG_RUNTIME_DIR here), made with mode 700" \
+  'has "^kitty .*--listen-on unix:$T/run/kitty-team-keyed.sock " "$P3K/kitty.log" && [ "$(ls -ld "$T/run" | cut -c1-10)" = "drwx------" ]'
+# Without XDG_RUNTIME_DIR the folder is /tmp/team-<uid>. A name long enough to pass the system's limit there is
+# refused at once, before anything is made (so this check creates nothing in /tmp either).
+P3LONGNAME="$(printf 'a%.0s' $(seq 1 90))"
+p3_t0=$(date +%s)
+env -i HOME="$P3K/home" PATH="$BARE" TEAM_KITTY="$P3K/kitty" TEAM_KITTEN="$P3K/kitten" zsh "$REPO/bin/team" up "$P3LONGNAME" "$P3K/project" >"$P3K/long.out" 2>&1; p3_long=$?
+p3_secs=$(( $(date +%s) - p3_t0 ))
+expect "a socket path over the system's limit is refused at once, in one sentence, before a window or any state is made" \
+  '[ "$p3_long" = 1 ] && [ "$p3_secs" -le 3 ] && [ "$(grep -c "" "$P3K/long.out")" = 1 ] && has "too long" "$P3K/long.out" && has "/tmp/team-$(id -u)/kitty-team-$P3LONGNAME.sock" "$P3K/long.out" && [ ! -e "$P3K/home/.local/state/team/$P3LONGNAME" ] && ! grep -q "kitty-team-$P3LONGNAME" "$P3K/kitty.log"'
 
 # With kitty itself, when it is on this machine: a hidden window made by the launcher. A program that finds the socket
 # but has no password is refused; with the launcher's password it still cannot read a pane. Then team down closes it.
@@ -177,17 +187,17 @@ done
 if [ -z "$p3_kitty" ] || [ -z "$p3_kitten" ]; then
   pass "with kitty itself, a program without the password cannot drive the window (skipped: no kitty on this machine)"
 else
-  P3R="$P3/r"; mkdir -p "$P3R/home" "$P3R/project" "$T/c"
-  p3r() { env -i HOME="$P3R/home" PATH="$BARE" XDG_CACHE_HOME="$T/c" TEAM_KITTY="$p3_kitty --detach --start-as=hidden -o macos_quit_when_last_window_closed=yes" TEAM_KITTEN="$p3_kitten" "$@"; }
+  P3R="$P3/r"; mkdir -p "$P3R/home" "$P3R/project"
+  p3r() { env -i HOME="$P3R/home" PATH="$BARE" XDG_RUNTIME_DIR="$T/run" TEAM_KITTY="$p3_kitty --detach --start-as=hidden -o macos_quit_when_last_window_closed=yes" TEAM_KITTEN="$p3_kitten" "$@"; }
   p3r zsh "$REPO/bin/team" up r "$P3R/project" >"$P3R/up.out" 2>&1
-  RS="$P3R/home/.local/state/team/r"; RSOCK="unix:$T/c/kitty-team-r.sock"
+  RS="$P3R/home/.local/state/team/r"; RSOCK="unix:$T/run/kitty-team-r.sock"
   env -i HOME="$P3R/home" PATH="$BARE" "$p3_kitten" @ --to "$RSOCK" ls >"$P3R/nopw.out" 2>&1; p3_nopw=$?
   env -i HOME="$P3R/home" PATH="$BARE" KITTY_PUBLIC_KEY="$(cat "$RS/public-key" 2>/dev/null)" "$p3_kitten" @ --to "$RSOCK" --password-file "$RS/remote-control.password" get-text --match id:2 >"$P3R/gettext.out" 2>&1; p3_get=$?
   p3r zsh "$REPO/bin/team" list >"$P3R/list.out" 2>&1
   p3r zsh "$REPO/bin/team" down r >"$P3R/down.out" 2>&1
   sleep 1
-  p3_left="$(pgrep -f -- "$T/c/kitty-team-r.sock" | tr '\n' ' ')"
+  p3_left="$(pgrep -f -- "$P3R/home/" | tr '\n' ' ')"   # any kitty started for this test, wherever its socket went
   [ -n "$p3_left" ] && kill $p3_left 2>/dev/null   # a window the launcher could not close is not left behind
   expect "with kitty itself, a program without the password cannot drive the window, and the launcher's password cannot read a pane" \
-    'has "^team r: 5 panes" "$P3R/up.out" && [ "$p3_nopw" != 0 ] && has "Remote control is disabled" "$P3R/nopw.out" && [ "$p3_get" != 0 ] && has "disallowed" "$P3R/gettext.out" && has "^r +number 1 +open" "$P3R/list.out" && has "window closed" "$P3R/down.out" && [ ! -e "$T/c/kitty-team-r.sock" ] && [ -z "$p3_left" ]'
+    'has "^team r: 5 panes" "$P3R/up.out" && [ "$p3_nopw" != 0 ] && has "Remote control is disabled" "$P3R/nopw.out" && [ "$p3_get" != 0 ] && has "disallowed" "$P3R/gettext.out" && has "^r +number 1 +open" "$P3R/list.out" && has "window closed" "$P3R/down.out" && [ ! -e "$T/run/kitty-team-r.sock" ] && [ -z "$p3_left" ]'
 fi
