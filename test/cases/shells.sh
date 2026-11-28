@@ -16,7 +16,7 @@ if [ "$(type -t expect 2>/dev/null)" != function ]; then          # run alone: t
   _shells_alone=1
 fi
 
-CASE_EXPECT=30
+CASE_EXPECT=38
 
 # ---- the made-up home and its tools ----
 SH="$T/home-shells"; SB="$SH/fakebin"
@@ -27,6 +27,11 @@ printf 'source "%s/shell/zsh/zshrc"\n' "$REPO" >"$SH/zdot/.zshrc"
 N26="$SH/.nvm/versions/node/v26.0.0/bin"; mkdir -p "$N26" "$SH/.nvm/alias"
 printf '#!/bin/sh\necho v26.0.0\n' >"$N26/node"; chmod +x "$N26/node"
 echo 26 >"$SH/.nvm/alias/default"
+# More node versions installed beside 26: two of the 24 line (9 and 12, so a sort by letters would pick the wrong
+# one), and folders whose .nvmrc asks for 24, for an alias of nvm, and for a version that is not installed.
+for v in 24.9.0 24.12.0; do mkdir -p "$SH/.nvm/versions/node/v$v/bin"; printf '#!/bin/sh\necho v%s\n' "$v" >"$SH/.nvm/versions/node/v$v/bin/node"; chmod +x "$SH/.nvm/versions/node/v$v/bin/node"; done
+mkdir -p "$SH/.nvm/alias/lts" "$SH/app/sub" "$SH/lts-app" "$SH/old-app"
+echo 24 >"$SH/app/.nvmrc"; echo lts/krypton >"$SH/lts-app/.nvmrc"; echo v24.12.0 >"$SH/.nvm/alias/lts/krypton"; echo 22 >"$SH/old-app/.nvmrc"
 cat >"$SH/.nvm/nvm.sh" <<'EOF'
 echo read >>"$HOME/nvm-reads"
 nvm() { echo "nvm $*"; }
@@ -120,6 +125,19 @@ expect "B3: bash writes each command to its history file after starship has read
 
 # ---- S12: the untracked local.sh ----
 expect "S12: local.example.sh says what to export and where (DOTFILES_IS_PERSON for a person-only line)" 'has "DOTFILES_IS_PERSON" "$REPO/shell/local.example.sh" && has "chmod 600" "$REPO/shell/local.example.sh"'
+
+# ---- node by the folder's .nvmrc, in every shell (an agent's included), nvm never read for it ----
+p_zsh 'true' >/dev/null 2>&1                                       # the default's cache, as a first start makes it
+printf 'node\n' >"$SH/run-node.zsh"
+in_dir() { (cd "$1" && shift && "$@"); }
+expect ".nvmrc: a zsh script started in a folder whose .nvmrc says 24 (or below it) runs the newest installed 24; outside it, the default" '[ "$(in_dir "$SH/app/sub" env -i HOME="$SH" PATH="$FP" ZDOTDIR="$SH/zdot" zsh "$SH/run-node.zsh" 2>/dev/null)" = v24.12.0 ] && [ "$(in_dir "$SH" env -i HOME="$SH" PATH="$FP" ZDOTDIR="$SH/zdot" zsh "$SH/run-node.zsh" 2>/dev/null)" = v26.0.0 ]'
+expect ".nvmrc: a bash that runs a script in that folder runs 24 too" '[ "$(in_dir "$SH/app" env -i HOME="$SH" PATH="$FP" /bin/bash -c ". \"$REPO/shell/bash/bashrc\"; node" 2>/dev/null)" = v24.12.0 ]'
+expect ".nvmrc: an agent's interactive zsh started there runs 24" '[ "$(in_dir "$SH/app" env -i HOME="$SH" TERM=xterm PATH="$FP" ZDOTDIR="$SH/zdot" zsh -i -c node 2>/dev/null)" = v24.12.0 ]'
+expect ".nvmrc: a person's zsh follows the folder as it moves (cd in: 24; cd out: the default)" '[ "$(p_zsh "cd \"$SH/app\"; node; cd \"$SH\"; node" 2>/dev/null | tr "\n" " ")" = "v24.12.0 v26.0.0 " ]'
+expect ".nvmrc: a person's bash follows the folder at its next prompt" '[ "$(p_bash "cd \"$SH/app\"; eval \"\$PROMPT_COMMAND\"; node; cd \"$SH\"; eval \"\$PROMPT_COMMAND\"; node" 2>/dev/null | tr "\n" " ")" = "v24.12.0 v26.0.0 " ]'
+expect ".nvmrc: an alias of nvm (lts/krypton) is followed to its version" '[ "$(in_dir "$SH/lts-app" env -i HOME="$SH" PATH="$FP" ZDOTDIR="$SH/zdot" zsh "$SH/run-node.zsh" 2>/dev/null)" = v24.12.0 ]'
+expect ".nvmrc: a version that is not installed: one line in a person's shell, nothing in an agent's, and the default stays" '[ "$(in_dir "$SH/old-app" env -i HOME="$SH" TERM=xterm PATH="$FP" ZDOTDIR="$SH/zdot" DOTFILES_PERSON=1 zsh -i -c node 2>"$SH/old.err")" = v26.0.0 ] && [ "$(grep -c "nvmrc" "$SH/old.err")" = 1 ] && grep -q "22" "$SH/old.err" && [ -z "$(in_dir "$SH/old-app" env -i HOME="$SH" TERM=xterm PATH="$FP" ZDOTDIR="$SH/zdot" zsh -i -c node 2>&1 >/dev/null | grep nvmrc)" ]'
+expect ".nvmrc: nvm itself is never read to follow it" 'n0="$(reads)"; in_dir "$SH/app" env -i HOME="$SH" PATH="$FP" ZDOTDIR="$SH/zdot" zsh "$SH/run-node.zsh" >/dev/null 2>&1; p_zsh "cd \"$SH/app\"; node" >/dev/null 2>&1; [ "$(reads)" = "$n0" ]'
 
 # ---- every shell file of this case parses in both shells ----
 expect "the shells' files parse (bash 3.2 for the shared ones, zsh for all)" '( for f in "$REPO"/shell/shared/*.sh "$REPO"/shell/bash/*.sh "$REPO/shell/bash/bashrc"; do /bin/bash -n "$f" || exit 1; done; for f in "$REPO"/shell/shared/*.sh "$REPO"/shell/zsh/*.zsh "$REPO/shell/zsh/zshrc"; do zsh -n "$f" || exit 1; done )'
