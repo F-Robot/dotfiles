@@ -22,7 +22,7 @@ expect "kitty: the tab bar stays hidden" 'grep -qE "^tab_bar_min_tabs +999$" "$K
 # on the family, no font_features entry, the scrollback (the pager's history in bytes). It runs with a home under $T.
 p3_kitty=""
 for k in kitty /Applications/kitty.app/Contents/MacOS/kitty "$HOME/.local/kitty.app/bin/kitty"; do
-  if command -v "$k" >/dev/null 2>&1; then p3_kitty="$k"; break; fi
+  if command -v "$k" >/dev/null 2>&1; then p3_kitty="$(command -v "$k")"; break; fi
 done
 if [ -z "$p3_kitty" ]; then
   pass "kitty's own loader reads the configuration cleanly (skipped: no kitty on this machine)"
@@ -172,20 +172,22 @@ expect "a pane hands the window's public key to the launcher, in the team's stat
 # but has no password is refused; with the launcher's password it still cannot read a pane. Then team down closes it.
 p3_kitten=""
 for k in kitten /Applications/kitty.app/Contents/MacOS/kitten "$HOME/.local/kitty.app/bin/kitten"; do
-  if command -v "$k" >/dev/null 2>&1; then p3_kitten="$k"; break; fi
+  if command -v "$k" >/dev/null 2>&1; then p3_kitten="$(command -v "$k")"; break; fi
 done
 if [ -z "$p3_kitty" ] || [ -z "$p3_kitten" ]; then
   pass "with kitty itself, a program without the password cannot drive the window (skipped: no kitty on this machine)"
 else
-  P3R="$P3/r"; mkdir -p "$P3R/home" "$P3R/project" "$P3R/c"
-  p3r() { env -i HOME="$P3R/home" PATH="$BARE" XDG_CACHE_HOME="$P3R/c" TEAM_KITTY="$p3_kitty --detach --start-as=hidden -o macos_quit_when_last_window_closed=yes" TEAM_KITTEN="$p3_kitten" "$@"; }
-  p3r zsh "$REPO/bin/team" up real "$P3R/project" >"$P3R/up.out" 2>&1
-  RS="$P3R/home/.local/state/team/real"; RSOCK="unix:$P3R/c/kitty-team-real.sock"
+  P3R="$P3/r"; mkdir -p "$P3R/home" "$P3R/project" "$T/c"
+  p3r() { env -i HOME="$P3R/home" PATH="$BARE" XDG_CACHE_HOME="$T/c" TEAM_KITTY="$p3_kitty --detach --start-as=hidden -o macos_quit_when_last_window_closed=yes" TEAM_KITTEN="$p3_kitten" "$@"; }
+  p3r zsh "$REPO/bin/team" up r "$P3R/project" >"$P3R/up.out" 2>&1
+  RS="$P3R/home/.local/state/team/r"; RSOCK="unix:$T/c/kitty-team-r.sock"
   env -i HOME="$P3R/home" PATH="$BARE" "$p3_kitten" @ --to "$RSOCK" ls >"$P3R/nopw.out" 2>&1; p3_nopw=$?
   env -i HOME="$P3R/home" PATH="$BARE" KITTY_PUBLIC_KEY="$(cat "$RS/public-key" 2>/dev/null)" "$p3_kitten" @ --to "$RSOCK" --password-file "$RS/remote-control.password" get-text --match id:2 >"$P3R/gettext.out" 2>&1; p3_get=$?
   p3r zsh "$REPO/bin/team" list >"$P3R/list.out" 2>&1
-  p3r zsh "$REPO/bin/team" down real >"$P3R/down.out" 2>&1
+  p3r zsh "$REPO/bin/team" down r >"$P3R/down.out" 2>&1
   sleep 1
+  p3_left="$(pgrep -f -- "$T/c/kitty-team-r.sock" | tr '\n' ' ')"
+  [ -n "$p3_left" ] && kill $p3_left 2>/dev/null   # a window the launcher could not close is not left behind
   expect "with kitty itself, a program without the password cannot drive the window, and the launcher's password cannot read a pane" \
-    'has "^team real: 5 panes" "$P3R/up.out" && [ "$p3_nopw" != 0 ] && has "Remote control is disabled" "$P3R/nopw.out" && [ "$p3_get" != 0 ] && has "disallowed" "$P3R/gettext.out" && has "^real +number 1 +open" "$P3R/list.out" && has "window closed" "$P3R/down.out" && [ ! -e "$P3R/c/kitty-team-real.sock" ]'
+    'has "^team r: 5 panes" "$P3R/up.out" && [ "$p3_nopw" != 0 ] && has "Remote control is disabled" "$P3R/nopw.out" && [ "$p3_get" != 0 ] && has "disallowed" "$P3R/gettext.out" && has "^r +number 1 +open" "$P3R/list.out" && has "window closed" "$P3R/down.out" && [ ! -e "$T/c/kitty-team-r.sock" ] && [ -z "$p3_left" ]'
 fi
