@@ -1,43 +1,28 @@
-# shell/shared/aliases.sh: read by BOTH shells. One copy of every alias both shells use. A system command is
-# replaced only where its replacement is installed, so a machine without the tool keeps the plain command.
+# shell/shared/aliases.sh: read by BOTH shells, for a person. One copy of every alias both shells use. A system
+# command is replaced only where its replacement is installed, so a machine without the tool keeps the plain
+# command. rm (to the bin) is a function: shell/shared/functions.sh. git's: shell/shared/git.sh.
 
 # Core
-if has_cmd trash; then
-  alias rm='trash'                 # to the bin, not gone for good
-fi
 alias mv='mv -iv'                  # ask before writing over, say what moved
 alias ln='ln -iv'
+alias cp='cp -iv'                  # ask before writing over, say what was copied
 alias mkdir='mkdir -p'
 alias grep="grep --color='auto'"
 alias du='du -d 1 --si'            # the sizes one level down
 alias df='df -a --si'
 
 # Short names
+alias ..='cd ..'
+alias ...='cd ../..'
+alias ....='cd ../../..'
+alias week='date +%V'              # the ISO week
+alias stamp='date +%Y%m%d-%H%M%S'  # a time stamp for a file name
+alias myip='curl -fsS https://ifconfig.me; echo'   # this network's public address (asks a public service)
 alias v='$EDITOR'                  # read when used, so it never holds an empty editor
 if has_cmd pnpm; then
   alias pn='pnpm'
   alias px='pnpx'
 fi
-
-# git
-alias g='git'
-alias ga="git add"
-alias gd="git diff"
-alias gt="git stash"
-alias gb="git branch"
-alias gs="git status"
-alias gr="git restore"
-alias ge="git checkout"
-alias gp="git stash pop"
-alias gc="git commit -m "
-alias gps="git push origin"
-alias gpl="git pull origin"
-alias gl="git log --oneline"
-alias gds="git diff --staged"
-alias grs="git restore --staged"
-alias grm="git rm -fr --cached ."
-alias gca="git commit --amend -m"
-alias gac="git add . && git commit -m"
 
 # lsd for ls
 if has_cmd lsd; then
@@ -64,10 +49,10 @@ alias ne="npm run deploy"
 
 # bat for cat (Debian installs it under the name batcat; fd under the name fdfind)
 if has_cmd bat; then
-  alias cat='bat'
+  alias cat='bat --paging=never --style=plain'      # bat's README: no pager when it stands in for cat
 elif has_cmd batcat; then
   alias bat='batcat'
-  alias cat='batcat'
+  alias cat='batcat --paging=never --style=plain'
 fi
 if ! has_cmd fd && has_cmd fdfind; then
   alias fd='fdfind'
