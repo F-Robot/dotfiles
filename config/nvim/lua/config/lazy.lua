@@ -16,10 +16,16 @@ end
 
 vim.opt.rtp:prepend(lazypath)
 
+-- The refactoring extra (refactoring.nvim 2) needs neovim 0.12: an older neovim would print an error at every
+-- start. There, its two plugins are declared disabled instead, so the lock file keeps their pins.
+local refactoring = vim.fn.has("nvim-0.12") == 1 and { import = "lazyvim.plugins.extras.editor.refactoring" }
+  or { { "ThePrimeagen/refactoring.nvim", enabled = false }, { "lewis6991/async.nvim", enabled = false } }
+
 require("lazy").setup({
   spec = {
-    -- add LazyVim and import its plugins
+    -- add LazyVim and import its plugins (with the extras of lazyvim.json)
     { "LazyVim/LazyVim", import = "lazyvim.plugins" },
+    refactoring,
     -- import/override with your plugins
     { import = "plugins" },
   },
@@ -34,9 +40,11 @@ require("lazy").setup({
   },
   install = { colorscheme = { "tokyonight" } },
   checker = {
-    enabled = true, -- check for plugin updates periodically
-    notify = false, -- notify on update
-  }, -- automatically check for plugin updates
+    enabled = true, -- look for plugin updates (a git fetch of every plugin)
+    notify = false, -- no message: the status line shows the count
+    frequency = 86400, -- once a day (the default is every hour)
+    concurrency = 4, -- four fetches at a time (the default is all at once)
+  },
   performance = {
     rtp = {
       -- disable some rtp plugins

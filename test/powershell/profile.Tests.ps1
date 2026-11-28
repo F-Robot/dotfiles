@@ -1,0 +1,165 @@
+# test/powershell/profile.Tests.ps1: shell/powershell/profile.ps1, read by a NEW pwsh whose home folder is made up.
+# The child's output is not a terminal, so without DOTFILES_PERSON it is a program's shell, as an agent's is.
+
+BeforeAll {
+  $Repo = [System.IO.Path]::GetFullPath([System.IO.Path]::Combine($PSScriptRoot, '..', '..'))
+  $ProfileFile = [System.IO.Path]::Combine($Repo, 'shell', 'powershell', 'profile.ps1')
+  $Pwsh = (Get-Process -Id $PID).Path
+  $Bare = if ($IsWindows) { "$env:SystemRoot\System32;$env:SystemRoot" } else { '/usr/bin:/bin:/usr/sbin:/sbin' }
+  $Marks = 'DOTFILES_PERSON', 'CLAUDECODE', 'CLAUDE_CODE_CHILD_SESSION', 'GEMINI_CLI', 'CODEX_SANDBOX', 'AI_AGENT'
+  # What the probes ask the child once the profile is read.
+  $Probe = @'
+[pscustomobject]@{
+  Dotfiles  = $env:DOTFILES
+  Editor    = $env:EDITOR
+  XdgConfig = $env:XDG_CONFIG_HOME
+  Person    = $DOTFILES_IS_PERSON
+  PersonEnv = [bool]$env:DOTFILES_PERSON
+  FromLocal = $env:FROM_LOCAL
+  Ga        = [string](Get-Command -Name ga -CommandType Function -ErrorAction Ignore).Definition
+  Gc        = [string](Get-Command -Name gc -ErrorAction Ignore).CommandType
+  Mkcd      = [bool](Get-Command -Name mkcd -CommandType Function -ErrorAction Ignore)
+  Up        = [bool](Get-Command -Name '..' -CommandType Function -ErrorAction Ignore)
+  ManPager  = $env:MANPAGER
+  Less      = $env:LESS
+  RgConfig  = $env:RIPGREP_CONFIG_PATH
+  Rg        = [bool](Get-Command -Name rg -CommandType Function -ErrorAction Ignore)
+}
+'@
+
+  # Invoke-Child: a new pwsh reads the profile, then prints the probe as one line of JSON. The home folder and the
+  # XDG folders are made up; every agent's mark is cleared unless -Environment sets it.
+  function Invoke-Child {
+    param([hashtable]$Environment = @{}, [switch]$BarePath)
+    $h = Join-Path ([System.IO.Path]::GetTempPath()) ('dotfiles-pester-' + [guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Path $h | Out-Null
+    $set = @{
+      HOME            = $h
+      USERPROFILE     = $h
+      XDG_CONFIG_HOME = Join-Path $h '.config'
+      XDG_DATA_HOME   = Join-Path $h 'data'
+      XDG_CACHE_HOME  = Join-Path $h 'cache'
+      XDG_STATE_HOME  = Join-Path $h 'state'
+    }
+    foreach ($m in $Marks) { $set[$m] = $null }
+    if ($BarePath) { $set['PATH'] = $Bare }
+    foreach ($k in $Environment.Keys) { $set[$k] = $Environment[$k] }
+    $saved = @{}
+    foreach ($k in $set.Keys) {
+      $saved[$k] = [System.Environment]::GetEnvironmentVariable($k)
+      [System.Environment]::SetEnvironmentVariable($k, $set[$k])
+    }
+    $errFile = Join-Path $h 'stderr.txt'
+    try {
+      $command = ". '" + $ProfileFile.Replace("'", "''") + "'`n" + $Probe + ' | ConvertTo-Json -Compress'
+      $out = & $Pwsh -NoProfile -NonInteractive -Command $command 2> $errFile
+      $code = $LASTEXITCODE
+    } finally {
+      foreach ($k in $saved.Keys) { [System.Environment]::SetEnvironmentVariable($k, $saved[$k]) }
+    }
+    $errText = if (Test-Path -LiteralPath $errFile) { [string](Get-Content -LiteralPath $errFile -Raw) } else { '' }
+    Remove-Item -LiteralPath $h -Recurse -Force -ErrorAction Ignore
+    [pscustomobject]@{
+      Result = ($out | Select-Object -Last 1 | ConvertFrom-Json)
+      Errors = $errText.Trim()
+      Code   = $code
+    }
+  }
+}
+
+Describe 'the PowerShell files' {
+  It 'every PowerShell file of the repository parses' {
+    $files = @(Get-ChildItem -Path ([System.IO.Path]::Combine($Repo, 'shell', 'powershell')), $PSScriptRoot -Filter '*.ps1') +
+      @(Get-Item -LiteralPath ([System.IO.Path]::Combine($Repo, 'install', 'link.ps1')))
+    $files.Count | Should -BeGreaterOrEqual 10
+    foreach ($f in $files) {
+      $errors = $null
+      [void][System.Management.Automation.Language.Parser]::ParseFile($f.FullName, [ref]$null, [ref]$errors)
+      $errors | Should -BeNullOrEmpty -Because $f.Name
+    }
+  }
+}
+
+Describe 'the profile' {
+  It "for a program (an agent's shell): the environment and the PATH, none of a person's names, and no error" {
+    $r = Invoke-Child -Environment @{ CLAUDECODE = '1' }
+    $r.Errors | Should -BeNullOrEmpty
+    $r.Code | Should -Be 0
+    $r.Result.Dotfiles | Should -Be $Repo
+    $r.Result.Editor | Should -Be 'nvim'
+    $r.Result.Person | Should -BeFalse
+    $r.Result.Ga | Should -BeNullOrEmpty
+    $r.Result.Mkcd | Should -BeFalse
+    $r.Result.Gc | Should -Be 'Alias'      # PowerShell's own gc (Get-Content) is left alone
+  }
+
+  It 'for a person: the aliases and the functions, and DOTFILES_PERSON is removed so no child inherits it' {
+    $r = Invoke-Child -Environment @{ DOTFILES_PERSON = '1' }
+    $r.Errors | Should -BeNullOrEmpty
+    $r.Result.Person | Should -BeTrue
+    $r.Result.PersonEnv | Should -BeFalse
+    $r.Result.Ga | Should -Match 'git'
+    $r.Result.Ga | Should -Match 'add'
+    $r.Result.Gc | Should -Be 'Function'   # git commit -m, as in the POSIX shells
+    $r.Result.Mkcd | Should -BeTrue
+    $r.Result.Up | Should -BeTrue
+  }
+
+  It "a program's session loses a person's exports it inherited (an agent started from a person's terminal); a person's has them" {
+    $agent = Invoke-Child -Environment @{ CLAUDECODE = '1'; MANPAGER = 'inherited'; LESS = 'inherited'; RIPGREP_CONFIG_PATH = 'inherited' }
+    $agent.Result.ManPager | Should -BeNullOrEmpty
+    $agent.Result.Less | Should -BeNullOrEmpty
+    $agent.Result.RgConfig | Should -BeNullOrEmpty
+    $person = Invoke-Child -Environment @{ DOTFILES_PERSON = '1' }
+    $person.Result.ManPager | Should -Be 'nvim +Man!'
+    $person.Result.Less | Should -Match 'ignore-case'
+  }
+
+  It "ripgrep's file is never exported: a person's rg is a function that gives it for one call, where the file exists" {
+    $h = Join-Path ([System.IO.Path]::GetTempPath()) ('dotfiles-pester-rg-' + [guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Path ([System.IO.Path]::Combine($h, 'ripgrep')) -Force | Out-Null
+    Set-Content -LiteralPath ([System.IO.Path]::Combine($h, 'ripgrep', 'config')) -Value '--smart-case'
+    try {
+      $r = Invoke-Child -Environment @{ DOTFILES_PERSON = '1'; XDG_CONFIG_HOME = $h }
+      $r.Result.Rg | Should -BeTrue
+      $r.Result.RgConfig | Should -BeNullOrEmpty
+      (Invoke-Child -Environment @{ CLAUDECODE = '1'; XDG_CONFIG_HOME = $h }).Result.Rg | Should -BeFalse
+    } finally { Remove-Item -LiteralPath $h -Recurse -Force -ErrorAction Ignore }
+  }
+
+  It 'DOTFILES_PERSON=0 makes a shell a program''s, even with no agent''s mark' {
+    $r = Invoke-Child -Environment @{ DOTFILES_PERSON = '0' }
+    $r.Result.Person | Should -BeFalse
+    $r.Result.Ga | Should -BeNullOrEmpty
+  }
+
+  It "with only the system's own folders on the PATH, every missing tool is skipped without a word" {
+    $r = Invoke-Child -Environment @{ DOTFILES_PERSON = '1' } -BarePath
+    $r.Errors | Should -BeNullOrEmpty
+    $r.Code | Should -Be 0
+    $r.Result.Person | Should -BeTrue
+  }
+
+  It 'the XDG folders are kept where the environment sets them' {
+    $r = Invoke-Child -Environment @{ CLAUDECODE = '1' }
+    $r.Result.XdgConfig | Should -Match 'dotfiles-pester-[0-9a-f]+[/\\]\.config$'
+  }
+
+  It 'reads the untracked local.ps1 last, and git does not see it' {
+    $local = Join-Path $Repo 'local.ps1'
+    if (Test-Path -LiteralPath $local) {
+      Set-ItResult -Skipped -Because "this machine's own local.ps1 is here: not touched by the test"
+      return
+    }
+    try {
+      Set-Content -LiteralPath $local -Value "`$env:FROM_LOCAL = 'yes'"
+      $r = Invoke-Child -Environment @{ CLAUDECODE = '1' }
+      $r.Result.FromLocal | Should -Be 'yes'
+      if (Get-Command -Name git -CommandType Application -ErrorAction Ignore) {
+        & git -C $Repo status --porcelain -- local.ps1 | Should -BeNullOrEmpty
+      }
+    } finally {
+      Remove-Item -LiteralPath $local -Force -ErrorAction Ignore
+    }
+  }
+}
