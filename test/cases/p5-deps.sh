@@ -2,7 +2,7 @@
 # test/run.sh, which gives it expect, has, lnk, snapshot, REPO, T, H and BARE. Every check runs in made-up home
 # folders, with fake package managers where one is called: nothing is installed and nothing is fetched.
 
-CASE_EXPECT=42
+CASE_EXPECT=46
 
 # ---- an --undo that cannot finish keeps its record, says FAILED, ends non-zero; the next --undo finishes it ----
 H8="$T/home8"; mkdir -p "$H8/.config/kitty"; echo old >"$H8/.config/kitty/kitty.conf"; echo "export MINE=1" >"$H8/.zshrc"
@@ -162,3 +162,23 @@ fi
 mkdir -p "$D13/home/.nvm"; printf 'nvm() { echo "nvm $*" >>"%s/calls.log"; }\n' "$D13" >"$D13/home/.nvm/nvm.sh"
 p5_dots update --dry-run >"$D13/dry-node.out" 2>&1
 expect "dots update installs the node the list pins when it is not there (a dry run says nvm install with the pin)" 'has "nvm install $(awk -F"\t" "\$1==\"node\"{print \$7}" "$REPO/deps/list.tsv")" "$D13/dry-node.out"'
+
+# ---- two node lines: 26 the default, the newest 24 beside it for a folder whose .nvmrc names 24 ----
+expect "the list pins a second node, the 24 line, installed beside the default and never made it; its check names its pin" 'awk -F"\t" "\$1==\"node 24\" {f=1; exit !(\$7 ~ /^v24\./ && \$4 == \"special:node:beside\" && \$5 == \"special:node:beside\" && index(\$3, \$7 \"/bin/node\") > 0)} END{exit !f}" "$REPO/deps/list.tsv"'
+D15="$T/node15"; mkdir -p "$D15/home/.nvm"
+printf 'nvm() { echo "nvm $*" >>"%s/nvm.log"; [ "$1" = install ] && mkdir -p "$NVM_DIR/versions/node/$2/bin" && : >"$NVM_DIR/versions/node/$2/bin/node"; return 0; }\n' "$D15" >"$D15/home/.nvm/nvm.sh"
+{ printf 'node\tshell\tpath:.nvm/versions/node/v26.13.1/bin/node\tspecial:node\tspecial:node\t-\tv26.13.1\trequired\ta test row\n'
+  printf 'node 24\tshell\tpath:.nvm/versions/node/v24.22.3/bin/node\tspecial:node:beside\tspecial:node:beside\t-\tv24.22.3\trequired\ta test row\n'; } >"$D15/list.tsv"
+p5_env15() { env -i HOME="$D15/home" PATH="$BARE" DEPS_TEST=1 DEPS_NO_BREW=1 DEPS_LIST="$D15/list.tsv" "$@"; }
+p5_env15 zsh "$REPO/deps/dependencies-macos.zsh" >"$D15/mac.out" 2>&1; cp "$D15/nvm.log" "$D15/nvm-mac.log" 2>/dev/null
+rm -rf "$D15/home/.nvm/versions"; : >"$D15/nvm.log"
+p5_env15 /bin/bash "$REPO/deps/dependencies-debian.bash" >"$D15/deb.out" 2>&1
+expect "both POSIX scripts make the 26 the default and put the 24 beside it, never its default" 'has "^nvm install v26.13.1$" "$D15/nvm-mac.log" && has "^nvm alias default v26.13.1$" "$D15/nvm-mac.log" && has "^nvm install v24.22.3$" "$D15/nvm-mac.log" && ! has "alias default v24" "$D15/nvm-mac.log" && has "^nvm install v24.22.3$" "$D15/nvm.log" && ! has "alias default v24" "$D15/nvm.log" && has "installed: node 24" "$D15/deb.out"'
+cp "$D15/home/.nvm/nvm.sh" "$D13/home/.nvm/nvm.sh"; sed -i '' "s#$D15/nvm.log#$D13/calls.log#" "$D13/home/.nvm/nvm.sh"
+p5_dots update --dry-run >"$D13/dry-two.out" 2>&1
+expect "dots update installs each pinned node that is not there, the default and the one beside it" 'has "nvm install v26.13.1" "$D13/dry-two.out" && has "nvm install v24.22.3" "$D13/dry-two.out" && ! has "alias default v24" "$D13/dry-two.out"'
+mkdir -p "$D13/proj/sub" "$D13/home/.nvm/versions/node/v26.13.1/bin"; echo 24 >"$D13/proj/.nvmrc"
+(cd "$D13/proj/sub" && p5_dots doctor >"$D13/doctor-nvmrc.out" 2>&1)
+mkdir -p "$D13/home/.nvm/versions/node/v24.22.3/bin"
+(cd "$D13/proj/sub" && p5_dots doctor >"$D13/doctor-nvmrc2.out" 2>&1)
+expect "dots doctor says when the .nvmrc of this folder or one above names a node that is not installed, and when it is" 'has "^MISSING .*\.nvmrc.* names node 24, not installed: nvm install 24" "$D13/doctor-nvmrc.out" && has "^ok     .*\.nvmrc names node 24: v24.22.3 is installed" "$D13/doctor-nvmrc2.out"'
