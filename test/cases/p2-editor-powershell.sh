@@ -68,7 +68,7 @@ else
   p2_marks_posix="$p2_marks_ps"   # before the POSIX guard is merged: PowerShell's own list must name at least the one below
 fi
 p2_mark="# made by the dotfiles' install/link: edit the repository, not this file"
-CASE_EXPECT=$((CASE_EXPECT + 14))
+CASE_EXPECT=$((CASE_EXPECT + 15))
 
 expect "PowerShell: the root file reads env and path for every shell, then aliases, functions, keys and tools for a person only, and local.ps1 last" \
   'p2_profile_order'
@@ -110,6 +110,8 @@ if command -v pwsh >/dev/null 2>&1; then
 else
   expect "$p2_link (SKIPPED: pwsh is not installed here)" true
 fi
+expect "PowerShell: a cached start code is used only while its first line holds the program's key (its resolved path, size and date), so a tool that moves is never served from a stale cache" \
+  'has "dotfiles-cache-key: \{0\} \{1\} \{2\}" "$p2_ps/path.ps1" && has "Get-Content -LiteralPath \\\$file -TotalCount 1\) -ne \\\$key" "$p2_ps/path.ps1" && [ -f "$REPO/test/powershell/cache.Tests.ps1" ]'
 p2_pester="PowerShell: the Pester tests of test/powershell pass"
 if ! command -v pwsh >/dev/null 2>&1; then
   p2_pester="$p2_pester (SKIPPED: pwsh is not installed here)"; p2_pester_run=skip
