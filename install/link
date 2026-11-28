@@ -9,8 +9,9 @@
 # What it does:
 #   1. the home's start files (.zshrc, .zshenv, .bashrc, .bash_profile, .profile) become two-line stubs that read
 #      this repository's root files;
-#   2. ~/.config/kitty, nvim, git, lazygit, less and starship.toml become links into config/; ~/.local/bin/team
-#      becomes a link to bin/team;
+#   2. ~/.config/kitty, nvim, git, lazygit, less, bat, fd, ripgrep, lsd and starship.toml, and ~/.inputrc, become
+#      links into config/; ~/.local/bin/team and dots become links to bin/; PowerShell's profile on macOS and Linux
+#      (~/.config/powershell/Microsoft.PowerShell_profile.ps1) becomes a two-line stub like the shells' start files;
 #   3. git's name and email are copied from the old ~/.config/git/config into config/git/local.gitconfig
 #      (untracked, inside the repository), without being shown;
 #   4. the four zsh plugins are fetched at the commits of install/zsh-plugins.tsv.
@@ -239,6 +240,7 @@ stub() {            # $1: the file in the home folder; $2: its one line
     fi
     aside "$f"
   fi
+  make_dir "$(dirname "$f")"
   w="write $(show "$f")"
   if doing "$w"; then write_stub "$f" "$line" && rec stub "$f" && say "done   $w"; fi
 }
@@ -247,6 +249,13 @@ stub .zshrc "source \"$REPO/shell/zsh/zshrc\""
 stub .bashrc ". \"$REPO/shell/bash/bashrc\""
 stub .bash_profile 'if [ -f "$HOME/.bashrc" ]; then . "$HOME/.bashrc"; fi'
 stub .profile 'if [ -f "$HOME/.cargo/env" ]; then . "$HOME/.cargo/env"; fi'
+# PowerShell (pwsh 7) on macOS and Linux reads this profile. A stub, like the shells' start files, so a program that
+# adds its lines to the profile never writes into the repository. (On Windows, install/link.ps1 does the same.)
+if [ -f "$REPO/shell/powershell/profile.ps1" ]; then
+  stub .config/powershell/Microsoft.PowerShell_profile.ps1 ". \"$REPO/shell/powershell/profile.ps1\""
+else
+  say "SKIP   shell/powershell/profile.ps1 is not in the repository"
+fi
 
 # ---- 3 (before 2). git's name and email: copied from the old config into the untracked local file ----
 keep_git_user() {
@@ -290,7 +299,13 @@ link .config/git config/git
 link .config/lazygit config/lazygit
 link .config/less config/less
 link .config/starship.toml config/starship.toml
+link .config/bat config/bat
+link .config/fd config/fd
+link .config/ripgrep config/ripgrep
+link .config/lsd config/lsd
+link .inputrc config/readline/inputrc
 link .local/bin/team bin/team
+link .local/bin/dots bin/dots
 # A link left by the old layout that points at a folder that is gone: moved aside too, never removed.
 if [ -L "$TARGET/.config/bash" ] && [ ! -e "$TARGET/.config/bash" ]; then
   say "NOTE   $(show "$TARGET/.config/bash") is a link to a folder that is gone ($(readlink "$TARGET/.config/bash"))"
