@@ -1,24 +1,48 @@
 # shell/zsh/zshrc: THE ROOT FILE FOR ZSH. The home's ~/.zshrc is a one-line stub that reads this file (the link
-# script writes it). First what both shells share, then what is zsh's own, then this machine's untracked file.
+# script writes it). First what every shell needs (the environment, the PATH, node), then, for a person at a
+# terminal only (shell/shared/person.sh), what changes how commands behave; then this machine's untracked file.
 # The repository finds its own place: no path of any machine is written here.
 
 export DOTFILES="${${(%):-%x}:A:h:h:h}"   # this file, links resolved, three folders up
 DOTFILES_SHELL=zsh
 
-typeset -gU path fpath cdpath             # no folder twice in the PATH
+typeset -gU PATH path FPATH fpath cdpath  # no folder twice: the arrays AND the strings (a PATH=... too)
 
 source "$DOTFILES/shell/shared/env.sh"
 source "$DOTFILES/shell/shared/path.sh"
-source "$DOTFILES/shell/zsh/options.zsh"
-source "$DOTFILES/shell/shared/aliases.sh"
-source "$DOTFILES/shell/shared/functions.sh"
-source "$DOTFILES/shell/shared/tools.sh"
-source "$DOTFILES/shell/zsh/history.zsh"
-source "$DOTFILES/shell/zsh/completion.zsh"
-source "$DOTFILES/shell/zsh/plugins.zsh"
-source "$DOTFILES/shell/zsh/aliases.zsh"
+source "$DOTFILES/shell/shared/node.sh"
+source "$DOTFILES/shell/shared/person.sh"
 
-# This machine's own lines (tokens, a name, an address, a path of this machine). Not in git.
+if [[ -n $DOTFILES_IS_PERSON && -n ${_DOTS_NVMRC_NOTE:-} ]]; then   # node.sh: a .nvmrc's version not installed
+  print -u2 "dotfiles: $_DOTS_NVMRC_NOTE"
+fi
+unset _DOTS_NVMRC_NOTE
+
+if [[ -n $DOTFILES_IS_PERSON ]]; then
+  source "$DOTFILES/shell/shared/env-person.sh"
+  source "$DOTFILES/shell/zsh/options.zsh"
+  source "$DOTFILES/shell/zsh/keys.zsh"          # before tools.sh: the prompt wraps the cursor's vi hook
+  source "$DOTFILES/shell/shared/aliases.sh"
+  if [[ -r "$DOTFILES/shell/shared/git.sh" ]]; then
+    source "$DOTFILES/shell/shared/git.sh"
+  fi
+  source "$DOTFILES/shell/shared/functions.sh"
+  source "$DOTFILES/shell/shared/tools.sh"
+  source "$DOTFILES/shell/zsh/history.zsh"
+  source "$DOTFILES/shell/zsh/completion.zsh"
+  source "$DOTFILES/shell/shared/hooks.sh"       # after the completion system, before the plugins
+  source "$DOTFILES/shell/zsh/plugins.zsh"
+  source "$DOTFILES/shell/zsh/aliases.zsh"
+fi
+
+# This machine's own lines (tokens, a name, an address, a path of this machine). Not in git. Read by every shell:
+# a line meant for a person only goes inside `if [[ -n $DOTFILES_IS_PERSON ]]` (see shell/local.example.sh).
 if [[ -r "$DOTFILES/local.sh" ]]; then
   source "$DOTFILES/local.sh"
+  if [[ -n $DOTFILES_IS_PERSON ]]; then
+    case "$(command ls -ld "$DOTFILES/local.sh")" in
+      -???------*) ;;
+      *) print -u2 "dotfiles: local.sh can be read by others: chmod 600 \"$DOTFILES/local.sh\"" ;;
+    esac
+  fi
 fi
