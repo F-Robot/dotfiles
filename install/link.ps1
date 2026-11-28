@@ -66,7 +66,9 @@ $Rec = Join-Path $State "link-$Stamp.tsv"
 $script:changes = 0
 $script:opened = $false
 
-function Say([string]$Words) { Write-Output $Words }
+# Say: one line for the person, written to the host, NEVER to the pipeline: a function that says a line and returns
+# true or false (Doing) would otherwise return the line too, and `if (Doing ...)` would take it for true.
+function Say([string]$Words) { Write-Host $Words }
 function Show([string]$Path) {
   if ($Path.StartsWith($Target, [System.StringComparison]::OrdinalIgnoreCase)) { return '~' + $Path.Substring($Target.Length) }
   $Path
