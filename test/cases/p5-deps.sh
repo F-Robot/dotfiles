@@ -2,7 +2,7 @@
 # test/run.sh, which gives it expect, has, lnk, snapshot, REPO, T, H and BARE. Every check runs in made-up home
 # folders, with fake package managers where one is called: nothing is installed and nothing is fetched.
 
-CASE_EXPECT=7
+CASE_EXPECT=11
 
 # ---- an --undo that cannot finish keeps its record, says FAILED, ends non-zero; the next --undo finishes it ----
 H8="$T/home8"; mkdir -p "$H8/.config/kitty"; echo old >"$H8/.config/kitty/kitty.conf"; echo "export MINE=1" >"$H8/.zshrc"
@@ -32,3 +32,27 @@ expect "--check gives a row with a floor its version and passes it when it reach
 expect "a tool older than its floor is OLD, with both versions, and makes --check fail (both scripts)" '[ "$r91" = 1 ] && [ "$r92" = 1 ] && has "^OLD       p5 old  1\.9\.0, 2\.0\.0 or later wanted" "$D9/mac.out" && has "^OLD       p5 old  1\.9\.0, 2\.0\.0 or later wanted" "$D9/deb.out"'
 expect "--check says where a tool comes from, and that the list's way will not update it (both scripts)" 'has "^ok        p5 cargo  \(cargo: not brew:p5-cargo, so brew will not update it\)$" "$D9/mac.out" && has "^ok        p5 cargo  \(cargo: not apt:p5-cargo, so apt will not update it\)$" "$D9/deb.out"'
 expect "the summary counts the tools found where the list does not put them: here both, a hand copy and cargo's (both scripts)" 'has "^SUMMARY \(check\): 2 there \(2 from elsewhere\)" "$D9/mac.out" && has "^SUMMARY \(check\): 2 there \(2 from elsewhere\)" "$D9/deb.out"'
+
+# ---- Debian's specials, with a fake curl and a fake sudo: the driver Microsoft's way, gitleaks and delta from
+# their releases, a checksum that does not match refused. Nothing is fetched and nothing runs as root. ----
+D10="$T/deps10"; FX="$D10/fixtures"; FK="$D10/fake"; mkdir -p "$FX" "$FK" "$D10/home"
+printf '#!/bin/sh\n# a fake curl: serves files from the fixtures by the last part of the address, and writes down each address\nout=""; url=""\nwhile [ $# -gt 0 ]; do case "$1" in -o) out="$2"; shift ;; http*) url="$1" ;; esac; shift; done\necho "$url" >>"%s/curl.log"\nf="%s/${url##*/}"\n[ -f "$f" ] || exit 22\nif [ -n "$out" ]; then cp "$f" "$out"; else cat "$f"; fi\n' "$D10" "$FX" >"$FK/curl"
+printf '#!/bin/sh\n# a fake sudo: writes down what it was asked to run, runs nothing\necho "sudo $*" >>"%s/sudo.log"\n' "$D10" >"$FK/sudo"
+chmod +x "$FK/curl" "$FK/sudo"
+printf 'ID=debian\nVERSION_ID="13"\n' >"$D10/os-release"; echo yes >"$D10/answer"; : >"$FX/packages-microsoft-prod.deb"
+mkdir -p "$D10/pack/delta-0.22.0-x86_64-unknown-linux-gnu"
+printf '#!/bin/sh\necho "gitleaks version 8.30.1"\n' >"$D10/pack/gitleaks"; printf '#!/bin/sh\necho "delta 0.22.0"\n' >"$D10/pack/delta-0.22.0-x86_64-unknown-linux-gnu/delta"
+chmod +x "$D10/pack/gitleaks" "$D10/pack/delta-0.22.0-x86_64-unknown-linux-gnu/delta"
+(cd "$D10/pack" && tar -czf "$FX/gitleaks_8.30.1_linux_x64.tar.gz" gitleaks && tar -czf "$FX/delta-0.22.0-x86_64-unknown-linux-gnu.tar.gz" delta-0.22.0-x86_64-unknown-linux-gnu)
+printf '%s  gitleaks_8.30.1_linux_x64.tar.gz\n' "$(shasum -a 256 "$FX/gitleaks_8.30.1_linux_x64.tar.gz" | cut -d' ' -f1)" >"$FX/gitleaks_8.30.1_checksums.txt"
+{ printf 'sql server driver\twork\todbc:ODBC Driver 18\tspecial:msodbcsql\tspecial:msodbcsql\trequired\ta test row\n'
+  printf 'gitleaks\twork\tgitleaks>=8.25.0\tbrew:gitleaks\tspecial:gitleaks:v8.30.1\trequired\ta test row\n'
+  printf 'git-delta\tshell\tdelta\tbrew:git-delta\tspecial:delta:0.22.0\trequired\ta test row\n'; } >"$D10/list.tsv"
+p5_deb10() { env -i HOME="$D10/home" PATH="$FK:$BARE" DEPS_TEST=1 DEPS_ARCH=x86_64 DEPS_LIST="$D10/list.tsv" DEPS_OS_RELEASE="$D10/os-release" DEPS_TTY="$D10/answer" /bin/bash "$REPO/deps/dependencies-debian.bash"; }
+p5_deb10 >"$D10/run1.out" 2>&1
+expect "Debian's driver comes from Microsoft's own package for the release, with the library its page names, the old list removed" 'has "^https://packages.microsoft.com/config/debian/13/packages-microsoft-prod.deb$" "$D10/curl.log" && ! has "microsoft.asc" "$D10/curl.log" && has "^sudo rm -f /etc/apt/sources.list.d/mssql-release.list$" "$D10/sudo.log" && has "^sudo dpkg -i " "$D10/sudo.log" && has "^sudo ACCEPT_EULA=Y apt-get install -y msodbcsql18 libgssapi-krb5-2$" "$D10/sudo.log"'
+expect "Debian's gitleaks comes from its release at the row's version, checked against the project's own checksums" 'has "^https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz$" "$D10/curl.log" && has "gitleaks_8.30.1_checksums.txt$" "$D10/curl.log" && [ -x "$D10/home/.local/bin/gitleaks" ] && has "installed: gitleaks" "$D10/run1.out"'
+expect "Debian's delta comes from its release at the row's version (Debian 12 has no git-delta package)" 'has "^https://github.com/dandavison/delta/releases/download/0.22.0/delta-0.22.0-x86_64-unknown-linux-gnu.tar.gz$" "$D10/curl.log" && [ -x "$D10/home/.local/bin/delta" ] && has "installed: git-delta" "$D10/run1.out"'
+rm -f "$D10/home/.local/bin/gitleaks"; printf '%s  gitleaks_8.30.1_linux_x64.tar.gz\n' 0000000000000000000000000000000000000000000000000000000000000000 >"$FX/gitleaks_8.30.1_checksums.txt"
+p5_deb10 >"$D10/run2.out" 2>&1
+expect "a download whose sha256 is not the one its project publishes is refused, and nothing is installed" 'has "is not the one its project publishes" "$D10/run2.out" && has "NOT installed: gitleaks" "$D10/run2.out" && [ ! -e "$D10/home/.local/bin/gitleaks" ]'
