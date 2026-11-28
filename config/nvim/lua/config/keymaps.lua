@@ -9,9 +9,7 @@ end, { desc = "Format" })
 
 map("n", "J", vim.diagnostic.open_float, { desc = "Line Diagnostics" })
 
--- Add [count] blank lines above or below the cursor.
-map("n", "[<space>", "<cmd>put! =repeat(nr2char(10), v:count1) <Bar> ']+1<cr>", { silent = true })
-map("n", "]<space>", "<cmd>put =repeat(nr2char(10), v:count1) <Bar> '[-1<cr>", { silent = true })
+-- (Blank lines above or below the cursor, with a count: neovim's own [<Space> and ]<Space> since 0.11.)
 
 -- Move in command mode
 map("c", "<C-j>", "<Down>")
