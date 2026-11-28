@@ -43,7 +43,9 @@ load_brew() {
 }
 load_node() {
   export NVM_DIR="${NVM_DIR:-$HOME/.nvm}"
-  if [[ -s "$NVM_DIR/nvm.sh" ]]; then source "$NVM_DIR/nvm.sh" >/dev/null 2>&1; fi
+  # Sourced plainly, nvm uses the CURRENT FOLDER's .nvmrc: run from a project's folder, every npm row would be
+  # checked and installed under that project's node. --no-use, then nvm's default: the node a new shell runs.
+  if [[ -s "$NVM_DIR/nvm.sh" ]]; then source "$NVM_DIR/nvm.sh" --no-use >/dev/null 2>&1; nvm use default >/dev/null 2>&1; fi
 }
 
 # at_least <have> <want>: true if version <have> is <want> or newer, compared number by number (x.y.z).

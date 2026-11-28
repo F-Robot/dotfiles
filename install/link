@@ -49,7 +49,13 @@ REC="$STATE/link-$STAMP.tsv"
 TAB="$(printf '\t')"
 changes=0; opened=0
 say() { printf '%s\n' "$*"; }
-show() { printf '%s' "${1/#$TARGET/~}"; }
+show() {          # a path under the home folder, written from ~ (a plain prefix test: bash 5.2 and later expand a ~
+  case "$1" in    # in the replacement of ${x/#p/~} to $HOME)
+    "$TARGET") printf '~' ;;
+    "$TARGET"/*) printf '~%s' "${1#"$TARGET"}" ;;
+    *) printf '%s' "$1" ;;
+  esac
+}
 is_own_stub() {   # exactly the two lines this script writes, and nothing more
   [ -f "$1" ] && [ ! -L "$1" ] && [ "$(awk 'END{print NR}' "$1")" = 2 ] && [ "$(sed -n '1p' "$1")" = "$MARK" ]
 }

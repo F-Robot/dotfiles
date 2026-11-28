@@ -45,7 +45,9 @@ note() { say "NOTE   $*"; }
 load_node() {
   export NVM_DIR="${NVM_DIR:-$HOME/.nvm}"
   # shellcheck disable=SC1091
-  if [ -s "$NVM_DIR/nvm.sh" ]; then . "$NVM_DIR/nvm.sh" >/dev/null 2>&1; fi
+  # Sourced plainly, nvm uses the CURRENT FOLDER's .nvmrc: run from a project's folder, every npm row would be
+  # checked and installed under that project's node. --no-use, then nvm's default: the node a new shell runs.
+  if [ -s "$NVM_DIR/nvm.sh" ]; then . "$NVM_DIR/nvm.sh" --no-use >/dev/null 2>&1; nvm use default >/dev/null 2>&1; fi
 }
 # The nodes the list pins: each node row's pin (the seventh field), and whether it is the default or "beside" it.
 node_pins() { awk -F'\t' '$1 ~ /^node( |$)/ && $4 ~ /^special:node/ && $7 != "-" {print $7, ($4 ~ /:beside$/ ? "beside" : "default")}' "$REPO/deps/list.tsv"; }
