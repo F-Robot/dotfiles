@@ -61,8 +61,10 @@ if ($env:ANDROID_HOME) {
 #     the ONE bare line left is the version (none or two: the file is invalid and changes nothing);
 #   - N, N.M or N.M.P (a leading v dropped): the NEWEST installed version that is it or starts with it and a dot;
 #     node or stable: the newest installed; lts/*, lts/<name> or another alias: $NVM_DIR/alias/<it>, read again;
-#   - with no .nvmrc, or one naming a version not installed: the DEFAULT (the folder shell/shared/node.sh keeps in
-#     the cache, else alias/default, else the newest installed). A person's shell says in one line what is missing.
+#   - with no .nvmrc, or one naming a version not installed: the DEFAULT, nvm's `default` followed through its alias
+#     files to the newest installed match, kept in the cache the POSIX shells share (shell/shared/node.sh), taken
+#     from it while it is newer than nvm's aliases and versions, made again otherwise; none when nvm's default is not
+#     installed (never the newest instead). A person's shell says in one line, on stderr, what is missing.
 # The chosen bin goes first on the PATH, NVM_BIN names it, and no other node folder of nvm's stays on the PATH. Every
 # shell chooses at its start; a person's shell chooses again on each change of folder. On Windows, nvm-windows puts
 # its own node on the PATH.
@@ -112,11 +114,7 @@ function global:Update-DotfilesNode {
     if ($want) {
       $found = Resolve-DotfilesNode $want
       if ($found) { $bin = $found }
-      elseif ($DOTFILES_IS_PERSON -and $global:DotfilesNodeSaid -ne $rc) {
-        $v = $want -replace '^v', ''
-        Write-Host "node $v ($rc) is not installed: nvm install $v"
-        $global:DotfilesNodeSaid = $rc
-      }
+      elseif ($DOTFILES_IS_PERSON) { [Console]::Error.WriteLine("dotfiles: node $want ($rc) is not installed: nvm install $want") }
     }
   }
   if (-not $bin -or $bin -eq $global:DotfilesNodeBin) { return }
@@ -131,15 +129,22 @@ if (-not $DOTFILES_WINDOWS -and (Test-Path -LiteralPath ([System.IO.Path]::Combi
   $global:DotfilesNodeDefault = $null
   $global:DotfilesNodeBin = $null
   $dotfilesCache = [System.IO.Path]::Combine($env:XDG_CACHE_HOME, 'dotfiles', 'nvm-default-bin')
-  if (Test-Path -LiteralPath $dotfilesCache) {
+  if (Test-Path -LiteralPath $dotfilesCache -PathType Leaf) {
+    # taken while no alias or version of nvm's is newer than it (the same second counts as before, as node.sh has it)
+    $dotfilesWhen = (Get-Item -LiteralPath $dotfilesCache).LastWriteTimeUtc
+    $dotfilesNewer = @('alias', 'alias/default', 'versions/node') |
+      ForEach-Object { Get-Item -LiteralPath ([System.IO.Path]::Combine([string[]](@($env:NVM_DIR) + $_.Split('/')))) -ErrorAction Ignore } |
+      Where-Object { $_.LastWriteTimeUtc -gt $dotfilesWhen }
     $dotfilesBin = [string](Get-Content -LiteralPath $dotfilesCache -TotalCount 1)
-    if ($dotfilesBin -and (Test-Path -LiteralPath (Join-Path $dotfilesBin 'node'))) { $global:DotfilesNodeDefault = $dotfilesBin }
+    if (-not $dotfilesNewer -and $dotfilesBin -and (Test-Path -LiteralPath (Join-Path $dotfilesBin 'node'))) { $global:DotfilesNodeDefault = $dotfilesBin }
   }
   if (-not $global:DotfilesNodeDefault) {
-    $dotfilesAlias = [System.IO.Path]::Combine($env:NVM_DIR, 'alias', 'default')
-    if (Test-Path -LiteralPath $dotfilesAlias) { $global:DotfilesNodeDefault = Resolve-DotfilesNode ([string](Get-Content -LiteralPath $dotfilesAlias -TotalCount 1)) }
+    $global:DotfilesNodeDefault = Resolve-DotfilesNode 'default'
+    if ($global:DotfilesNodeDefault) {
+      New-Item -ItemType Directory -Path (Split-Path -Parent $dotfilesCache) -Force | Out-Null
+      [System.IO.File]::WriteAllText($dotfilesCache, $global:DotfilesNodeDefault + "`n")
+    }
   }
-  if (-not $global:DotfilesNodeDefault) { $global:DotfilesNodeDefault = Resolve-DotfilesNode 'node' }
   Update-DotfilesNode
 
   # A person's shell chooses again on each change of folder (PowerShell's own event for it; zoxide adds its handler
@@ -153,7 +158,7 @@ if (-not $DOTFILES_WINDOWS -and (Test-Path -LiteralPath ([System.IO.Path]::Combi
     }
   }
 }
-Remove-Variable -Name dotfilesCache, dotfilesBin, dotfilesAlias -ErrorAction Ignore
+Remove-Variable -Name dotfilesCache, dotfilesBin, dotfilesWhen, dotfilesNewer -ErrorAction Ignore
 
 # bun
 if (Test-Path -LiteralPath (Join-Path $HOME '.bun')) {
