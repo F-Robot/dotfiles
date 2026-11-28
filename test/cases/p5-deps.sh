@@ -2,7 +2,7 @@
 # test/run.sh, which gives it expect, has, lnk, snapshot, REPO, T, H and BARE. Every check runs in made-up home
 # folders, with fake package managers where one is called: nothing is installed and nothing is fetched.
 
-CASE_EXPECT=35
+CASE_EXPECT=41
 
 # ---- an --undo that cannot finish keeps its record, says FAILED, ends non-zero; the next --undo finishes it ----
 H8="$T/home8"; mkdir -p "$H8/.config/kitty"; echo old >"$H8/.config/kitty/kitty.conf"; echo "export MINE=1" >"$H8/.zshrc"
@@ -140,3 +140,20 @@ expect "a missing required row is named by both and makes --check fail; an optio
 expect "a python module is looked for by importing it, in both POSIX scripts" 'has "^ok        made-up module$" "$T/p5-miss-mac.out" && has "^ok        made-up module$" "$T/p5-miss-deb.out" && has "^optional  made-up lost module" "$T/p5-miss-mac.out" && has "^optional  made-up lost module" "$T/p5-miss-deb.out"'
 DEPS_TEST=1 DEPS_LIST="$T/p5-list-test.tsv" zsh "$REPO/deps/dependencies-macos.zsh" --check --only editor >"$T/p5-only.out" 2>&1; p5_m3=$?
 expect "--only keeps to the groups named" '[ "$p5_m3" = 0 ] && ! has "made-up tool" "$T/p5-only.out" && has "optional  made-up extra" "$T/p5-only.out"'
+
+# ---- Windows: deps/dependencies-windows.ps1 and bin/dots.ps1, read as text (pwsh parses them where it is
+# installed; this machine's tests never fetch a PowerShell) ----
+W="$REPO/deps/dependencies-windows.ps1"; WD="$REPO/bin/dots.ps1"
+expect "the Windows script takes the same flags as its twins (-Check, -WithOptional, -Only) and reads the list's windows and pin fields" '[ -f "$W" ] && has "\[switch\]\\\$Check" "$W" && has "\[switch\]\\\$WithOptional" "$W" && has "\[string\]\\\$Only" "$W" && has "windows = \\\$f\[5\]" "$W" && has "pin = \\\$f\[6\]" "$W"'
+missw=""
+for s in $(awk -F'\t' '!/^#/ && NF==9 && $6 ~ /^special:/{split($6,a,":"); print a[2]}' "$REPO/deps/list.tsv" | sort -u); do grep -q "^function special_$s " "$W" 2>/dev/null || missw="$missw $s"; done
+expect "the Windows script has a function for every special the list gives Windows, and none the list no longer names" '[ -f "$W" ] && [ -z "$missw" ] && [ -z "$(for s in $(sed -n "s/^function special_\([a-z_]*\) .*/\1/p" "$W"); do awk -F"\t" -v s="special:$s" "index(\$6, s)==1{f=1} END{exit f?0:1}" "$REPO/deps/list.tsv" || echo "$s"; done)" ]'
+expect "neither Windows script accepts a licence or an agreement for the person" '[ -f "$W" ] && [ -f "$WD" ] && ! grep -q -i -E "accept-package-agreements|accept-source-agreements|ACCEPT_EULA|AcceptLicense" "$W" "$WD"'
+expect "every installer the Windows script fetches and runs is at the row's pin" '[ -f "$W" ] && [ -z "$(grep -n -i -E "Invoke-RestMethod|\birm\b|Invoke-Expression|\biex\b" "$W" | grep -v "^[0-9]*: *#" | grep -v "\\\$Pin")" ]'
+expect "dots.ps1 has update, doctor, edit and reload, and updates winget's packages only by the list's ids" '[ -f "$WD" ] && has "update" "$WD" && has "doctor" "$WD" && has "edit" "$WD" && has "reload" "$WD" && has "winget upgrade --id" "$WD" && ! has "winget upgrade --all" "$WD"'
+if command -v pwsh >/dev/null 2>&1; then
+  p5_ps_parse() { pwsh -NoProfile -Command "\$e = \$null; [void][System.Management.Automation.Language.Parser]::ParseFile('$1', [ref]\$null, [ref]\$e); if (\$e) { \$e | ForEach-Object { \$_.Message }; exit 1 }" >/dev/null 2>&1; }
+  expect "both Windows scripts parse in pwsh" '[ -f "$W" ] && [ -f "$WD" ] && p5_ps_parse "$W" && p5_ps_parse "$WD"'
+else
+  expect "both Windows scripts parse in pwsh (SKIPPED: no pwsh on this machine; only their text is checked)" '[ -f "$W" ] && [ -f "$WD" ]'
+fi
