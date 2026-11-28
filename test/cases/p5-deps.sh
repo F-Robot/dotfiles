@@ -94,7 +94,8 @@ printf '#!/bin/sh\necho "cargo $*" >>"%s/calls.log"\necho "error: rustup could n
 printf '#!/bin/sh\necho "npm $*" >>"%s/calls.log"\nexit 1\n' "$D13" >"$D13/npm-fails"; chmod +x "$D13/npm-fails"
 printf '#!/bin/sh\necho "brew $*" >>"%s/calls.log"\necho "${HOMEBREW_NO_INSTALL_CLEANUP:-cleanup allowed}" >>"%s/brew-env.log"\n' "$D13" "$D13" >"$FK13/brew"
 cp "$FK13/uv" "$D13/home/.local/bin/uv"; : >"$D13/home/.config/uv/uv-receipt.json"       # uv's installer's copy, with its receipt
-p5_dots() { env -i HOME="$D13/home" PATH="$FK13:$D13/home/.local/bin:$BARE" DOTS_OS=macos /bin/bash "$REPO/bin/dots" "$@"; }
+mkdir -p "$D13/prefix"                                                # a made-up Homebrew prefix: no driver in it
+p5_dots() { env -i HOME="$D13/home" PATH="$FK13:$D13/home/.local/bin:$BARE" HOMEBREW_PREFIX="$D13/prefix" DOTS_OS=macos /bin/bash "$REPO/bin/dots" "$@"; }
 p5_dots update --dry-run >"$D13/dry.out" 2>&1; rd=$?
 expect "dots update --dry-run says each step's command and runs none" '[ "$rd" = 0 ] && [ ! -s "$D13/calls.log" ] && has "brew update" "$D13/dry.out" && has "uv tool upgrade --all" "$D13/dry.out" && has "npm update -g" "$D13/dry.out"'
 p5_dots update >"$D13/update.out" 2>&1; ru=$?
@@ -202,7 +203,7 @@ D16="$T/brew16"; P16="$D16/prefix"; FK16="$D16/fake"; mkdir -p "$FK16" "$D16/hom
 p5_brew16_reset() { /bin/rm -f "$P16/opt/openssl"; ln -s ../Cellar/openssl@4/4.1.0 "$P16/opt/openssl"; : >"$D16/brew.log"; }
 printf '#!/bin/sh\necho "brew $*" >>"%s/brew.log"\ncase "$1" in\n  untrust) [ $# = 1 ] && printf "Untrusted taps:\\n  microsoft/mssql-release\\nUntrusted formulae:\\n  microsoft/mssql-release/msodbcsql17\\n  microsoft/mssql-release/msodbcsql18\\n" ;;\n  list) printf "microsoft/mssql-release/msodbcsql18\\nwget\\n" ;;\nesac\nexit 0\n' "$D16" >"$FK16/brew"; chmod +x "$FK16/brew"
 echo yes >"$D16/yes"; echo no >"$D16/no"
-printf 'shell\tcore\tsh\tsystem\t-\t-\t-\trequired\ta test row\n' >"$D16/list-ok.tsv"
+printf 'sql server driver\twork\tsh\tspecial:msodbcsql\t-\t-\t-\trequired\ta test row\n' >"$D16/list-ok.tsv"     # the driver's row, there already
 printf 'sql server driver\twork\todbc:No Such Driver 99\tspecial:msodbcsql\t-\t-\t-\trequired\ta test row\n' >"$D16/list-driver.tsv"
 p5_mac16() { env -i HOME="$D16/home" PATH="$FK16:$BARE" HOMEBREW_PREFIX="$P16" DEPS_TEST=1 DEPS_NO_BREW=1 DEPS_LIST="$1" DEPS_TTY="$2" zsh "$REPO/deps/dependencies-macos.zsh" ${3:-}; }
 p5_brew16_reset; p5_mac16 "$D16/list-ok.tsv" "$D16/yes" --check >"$D16/check.out" 2>&1; r161=$?

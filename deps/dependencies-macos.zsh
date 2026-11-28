@@ -142,8 +142,17 @@ special_node() {   # the pin: the node version. Made nvm's default, or, with "be
   if [[ ${1:-} != beside ]]; then nvm alias default "$PIN"; fi
 }
 special_msodbcsql() {
-  say "    Microsoft's ODBC driver: Homebrew shows Microsoft's licence and asks YOU to accept it."
-  brew tap microsoft/mssql-release https://github.com/Microsoft/homebrew-mssql-release && brew install msodbcsql18
+  # Homebrew loads a non-official tap's code only once it is trusted (its Tap Trust page, since Homebrew 6): the
+  # documented way trusts the one formula needed, never the whole tap; the person says yes to it. Homebrew then
+  # shows Microsoft's licence and asks the person again: it is never accepted for them.
+  local answer
+  say "    Microsoft's ODBC driver comes from Microsoft's own Homebrew tap, which Homebrew loads only once you trust it."
+  say "    This trusts that one formula, microsoft/mssql-release/msodbcsql18, not the whole tap."
+  printf '    Type yes to trust it and install the driver (Homebrew then shows Microsoft'"'"'s licence and asks you): '
+  read -r answer <"${DEPS_TTY:-/dev/tty}" 2>/dev/null || answer=""
+  [[ $answer == yes ]] || { say "    not trusted: the driver is not installed"; return 1 }
+  brew tap microsoft/mssql-release https://github.com/Microsoft/homebrew-mssql-release \
+    && brew trust --formula microsoft/mssql-release/msodbcsql18 && brew install microsoft/mssql-release/msodbcsql18
 }
 special_claude() {   # the pin: the version its installer installs (it checks its own download; then it updates itself)
   curl -fsSL https://claude.ai/install.sh | bash -s "${PIN:?the row names no pin}"
@@ -172,6 +181,30 @@ install_psmodule() {
   else pwsh -NoProfile -Command "Install-PSResource -Name '$m' -Scope CurrentUser -TrustRepository"; fi
 }
 
+# driver_openssl <check|offer>: Microsoft's SQL Server driver loads OpenSSL (1.0 to 3) from Homebrew's unversioned
+# opt/openssl link. When Homebrew points that link to openssl@4 (it does once openssl@4 arrives), the driver's
+# encrypted login fails. check: says so. offer: asks the person to point it to the newest openssl@3, and says the
+# way back. Homebrew may point it again at a later install; dots doctor checks it.
+driver_openssl() {
+  local p=${HOMEBREW_PREFIX:-/opt/homebrew} cur v answer
+  [[ -d $p/opt/msodbcsql18 ]] || return 0
+  cur=$(readlink "$p/opt/openssl" 2>/dev/null) || cur=""
+  [[ $cur == *openssl@4* ]] || return 0
+  v=$(ls "$p/Cellar/openssl@3" 2>/dev/null | sort -t. -k1,1n -k2,2n -k3,3n | tail -1)
+  say "PROBLEM   the SQL Server driver: it loads OpenSSL 1.0 to 3 from $p/opt/openssl, which points to openssl@4 ($cur): its encrypted login fails"
+  if [[ -z $v ]]; then say "          the fix: brew install openssl@3, then run this again"; return 1; fi
+  say "          the fix: ln -sfn ../Cellar/openssl@3/$v $p/opt/openssl   (the way back: ln -sfn $cur $p/opt/openssl)"
+  [[ $1 == offer ]] || return 1
+  printf '          Type yes to point it to openssl@3 %s now: ' "$v"
+  read -r answer <"${DEPS_TTY:-/dev/tty}" 2>/dev/null || answer=""
+  if [[ $answer == yes ]]; then
+    ln -sfn "../Cellar/openssl@3/$v" "$p/opt/openssl" || return 1
+    say "          done: it points to openssl@3 $v (pwsh and dotnet use openssl@4 by its own path and are not touched)"
+    return 0
+  fi
+  say "          not changed"; return 1
+}
+
 install_row() {   # $1: the macos field
   local how=$1 kind arg
   kind=${how%%:*}; arg=${how#*:}
@@ -190,7 +223,7 @@ install_row() {   # $1: the macos field
 
 load_brew || true
 load_node
-missing=0; installed=0; failed=0; there=0; skipped=0
+missing=0; installed=0; failed=0; there=0; skipped=0; DRIVER_ROW=0
 needs_brew=0
 typeset -a rows
 rows=("${(@f)$(grep -v -E '^[[:space:]]*(#|$)' "$LIST")}")
@@ -215,6 +248,7 @@ for row in $rows; do
   [[ $PIN == - ]] && PIN=""
   if [[ -n $ONLY && $ONLY != *,$group,* ]]; then continue; fi
   if [[ $how == - ]]; then continue; fi                      # not for macOS
+  [[ $how == special:msodbcsql ]] && DRIVER_ROW=1            # the driver's OpenSSL link is checked after the rows
   if present "$check"; then
     there=$((there+1))
     if (( CHECK )); then found_line "$how"; say "ok        $name$LINE"; fi
@@ -239,8 +273,10 @@ for row in $rows; do
 done
 
 if (( CHECK )); then
+  if (( DRIVER_ROW )); then driver_openssl check || missing=$((missing+1)); fi
   say "SUMMARY (check): $there there ($ELSEWHERE from elsewhere), $missing missing, $skipped optional and missing. Nothing was installed."
   (( missing == 0 )); exit
 fi
+if (( DRIVER_ROW )); then driver_openssl offer || failed=$((failed+1)); fi
 say "SUMMARY: $there were there, $installed installed, $failed not installed, $skipped optional left out."
 (( failed == 0 ))

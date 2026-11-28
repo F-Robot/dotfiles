@@ -68,6 +68,39 @@ nvmrc_check() {
   else say "MISSING ${f/#$HOME/~} names node $want, not installed: nvm install $want"; failed=$((failed+1)); fi
 }
 
+# ask <question>: true only when the person types yes (read from the terminal; DOTS_TTY in the tests).
+ask() { local a; printf '%s ' "$1"; read -r a <"${DOTS_TTY:-/dev/tty}" 2>/dev/null || a=""; [ "$a" = yes ]; }
+# untrusted_installed: the formulae Homebrew lists as untrusted (its Tap Trust) that are installed here: Homebrew
+# skips their updates until each is trusted.
+untrusted_installed() {
+  local u l x
+  u="$(brew untrust 2>/dev/null | awk '/^Untrusted formulae:/{f=1; next} /^Untrusted/{f=0} f && NF {print $1}')"
+  [ -n "$u" ] || return 0
+  l="$(brew list --formula --full-name 2>/dev/null)"
+  printf '%s\n' "$u" | while IFS= read -r x; do if printf '%s\n' "$l" | grep -qxF "$x"; then printf '%s\n' "$x"; fi; done
+}
+# driver_openssl <check|offer>: Microsoft's SQL Server driver loads OpenSSL (1.0 to 3) from Homebrew's unversioned
+# opt/openssl link; when Homebrew points it to openssl@4, the driver's encrypted login fails. check: says so (doctor);
+# offer: asks the person to point it to the newest openssl@3, and says the way back.
+driver_openssl() {
+  local p="${HOMEBREW_PREFIX:-/opt/homebrew}" cur v
+  [ -d "$p/opt/msodbcsql18" ] || return 0
+  cur="$(readlink "$p/opt/openssl" 2>/dev/null || true)"
+  case "$cur" in
+    *openssl@4*) ;;
+    *) if [ "$1" = check ]; then say "ok     the SQL Server driver's OpenSSL: $p/opt/openssl points to ${cur:-nothing}"; fi; return 0 ;;
+  esac
+  v="$(ls "$p/Cellar/openssl@3" 2>/dev/null | sort -t. -k1,1n -k2,2n -k3,3n | tail -1)"
+  say "PROBLEM the SQL Server driver loads OpenSSL 1.0 to 3 from $p/opt/openssl, which points to openssl@4 ($cur): its encrypted login fails"
+  if [ -z "$v" ]; then say "        the fix: brew install openssl@3, then dots update"; failed=$((failed+1)); return 1; fi
+  say "        the fix: ln -sfn ../Cellar/openssl@3/$v $p/opt/openssl   (the way back: ln -sfn $cur $p/opt/openssl)"
+  if [ "$1" = offer ] && [ "$DRY" = 0 ] && ask "        Type yes to point it to openssl@3 $v now:"; then
+    echo; step "the driver's OpenSSL on openssl@3 $v" ln -sfn "../Cellar/openssl@3/$v" "$p/opt/openssl"; return 0
+  fi
+  [ "$1" = offer ] && echo && say "        not changed"
+  failed=$((failed+1)); return 1
+}
+
 update() {
   local plugins=0 a
   for a in "$@"; do case "$a" in --dry-run) DRY=1 ;; --plugins) plugins=1 ;; *) say "unknown option: $a"; usage; exit 2 ;; esac; done
@@ -77,6 +110,17 @@ update() {
   if [ "$OS" = macos ] && have brew; then
     step "Homebrew's list" brew update
     step "Homebrew's formulae and casks" brew upgrade
+    # Homebrew skips an installed formula from a tap nobody trusted (its Tap Trust): each one is named, and trusted
+    # (that one formula, never the whole tap) only on a yes.
+    if [ "$DRY" = 1 ]; then
+      say "WOULD  name each installed formula Homebrew skips as untrusted (brew untrust), and the driver's OpenSSL link"
+    else
+      for f in $(untrusted_installed); do
+        note "Homebrew skips $f: it comes from a tap you have not trusted. To trust that one formula: brew trust --formula $f"
+        if ask "       Type yes to trust it now:"; then echo; step "trust $f" brew trust --formula "$f"; else echo; fi
+      done
+      driver_openssl offer || true
+    fi
   fi
   # apt (Debian, Ubuntu): only the list's own apt packages that are installed, never a whole-system upgrade.
   if [ "$OS" = linux ] && have apt-get; then
@@ -164,6 +208,8 @@ doctor() {
     elif [ "$(git -C "$d/$n" rev-parse HEAD 2>/dev/null)" != "$commit" ]; then say "MOVED  the zsh plugin $n is not at its pinned commit ${commit:0:7}"; failed=$((failed+1))
     else say "ok     the zsh plugin $n at ${commit:0:7}"; fi
   done <"$REPO/install/zsh-plugins.tsv"
+  # The SQL Server driver's OpenSSL link, whenever the driver is installed.
+  if [ "$OS" = macos ]; then driver_openssl check || true; fi
   # The .nvmrc of this folder (or the nearest one above): is the node it names installed?
   load_node; nvmrc_check
   # A command found twice on the PATH: the first one wins, the second is never run.
