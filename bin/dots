@@ -124,6 +124,8 @@ update() {
       driver_openssl offer || true
     fi
   fi
+  # kitty's app icon, the same as Terminal's (macOS): copied again when a system update changed Terminal's icon.
+  if [ "$OS" = macos ]; then step "kitty's icon, the same as Terminal's" sh "$REPO/install/kitty-icon"; fi
   # apt (Debian, Ubuntu): only the list's own apt packages that are installed, never a whole-system upgrade.
   if [ "$OS" = linux ] && have apt-get; then
     pk="$(awk -F'\t' '!/^#/ && $5 ~ /^apt:/ {sub(/^apt:/, "", $5); gsub(/,/, " ", $5); print $5}' "$REPO/deps/list.tsv" | tr '\n' ' ')"
@@ -202,6 +204,7 @@ doctor() {
     linux) step "the dependency check" bash "$REPO/deps/dependencies-debian.bash" --check ;;
   esac
   step "the links (install/link --check)" bash "$REPO/install/link" --check --no-plugins
+  if [ "$OS" = macos ]; then step "kitty's icon (install/kitty-icon --check)" sh "$REPO/install/kitty-icon" --check; fi
   # The zsh plugins, each at the commit install/zsh-plugins.tsv pins.
   d="$HOME/.local/share/zsh/plugins"
   while IFS="$(printf '\t')" read -r n _repo commit; do

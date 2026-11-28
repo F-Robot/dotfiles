@@ -29,6 +29,9 @@ rc=$?
 echo "== their configuration =="
 # shellcheck disable=SC2086
 bash "$HERE/link" $CHECK || rc=1
+echo "== kitty's app icon, the same as Terminal's (macOS) =="
+# shellcheck disable=SC2086
+sh "$HERE/kitty-icon" $CHECK || rc=1
 if [ -z "$CHECK" ] && [ "$rc" = 0 ]; then
   echo "Open kitty. Open nvim once and wait: it fetches its plugins and its tools by itself."
 fi
