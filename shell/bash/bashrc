@@ -52,3 +52,9 @@ if [ -r "$DOTFILES/local.sh" ]; then
     esac
   fi
 fi
+
+# A shell that is not a person's keeps no alias, whatever local.sh defined: an alias changes what an agent's command
+# means. local.sh's exports stay (a tool an agent runs may need a token).
+if [ -z "$DOTFILES_IS_PERSON" ]; then
+  unalias -a
+fi
