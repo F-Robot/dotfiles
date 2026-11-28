@@ -1,5 +1,4 @@
 [include]
-	path = ./local.gitconfig
 	path = ./delta.gitconfig
 
 [init]
@@ -7,7 +6,6 @@
 
 [core]
 	editor = $EDITOR
-	pager = less
 	whitespace = space-before-tab,-indent-with-non-tab,trailing-space
 
 [push]
@@ -24,14 +22,15 @@
 	renames = copies
 	submodule = log
 	wsErrorHighlight = all
+	colorMoved = zebra
+	colorMovedWS = allow-indentation-change
 
 [difftool "nvimdiff"]
-	cmd = nvim -d $LOCAL $REMOTE
+	cmd = nvim -d \"$LOCAL\" \"$REMOTE\"
 	trustexitcode = true
 
 [fetch]
 	prune = true
-	all = true
 
 [merge]
 	tool = nvimmerge
@@ -39,12 +38,24 @@
 	conflictStyle = zdiff3
 
 [mergetool "nvimmerge"]
-	cmd = nvim -d $LOCAL $BASE $REMOTE $MERGED -c '$wincmd w' -c 'wincmd J'
+	cmd = nvim -d \"$LOCAL\" \"$BASE\" \"$REMOTE\" \"$MERGED\" -c '$wincmd w' -c 'wincmd J'
 	keepBackup = false
 	trustexitcode = true
 
 [commit]
 	verbose = true
+
+[rerere]
+	enabled = true
+
+[branch]
+	sort = -committerdate
+
+[tag]
+	sort = version:refname
+
+[help]
+	autocorrect = prompt
 
 [status]
 	branch = true
@@ -88,3 +99,15 @@
 	added = green
 	changed = yellow
 	untracked = red
+
+[alias]
+	lg = log --graph --format=log-default
+	last = log -1 --stat
+	amend = commit --amend --no-edit
+	undo = reset --soft HEAD~1
+	wip = !git add --all && git commit --message wip
+	who = shortlog --summary --numbered --email
+
+# This machine's own file (name, email, signing key): read last, so what it sets wins.
+[include]
+	path = ./local.gitconfig
