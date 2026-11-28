@@ -1,0 +1,152 @@
+#!/usr/bin/env bash
+# dots: this machine and its dotfiles, in one command. Written for bash 3.2 (macOS's own) and Debian's bash, so it
+# runs on a new machine before zsh is there. install/link puts it at ~/.local/bin/dots.
+#
+#   dots update [--dry-run]   updates what each package manager here keeps: Homebrew, apt (the list's own packages
+#                             only), cargo's tools, uv and its tools, npm's global packages, the pinned node, bun,
+#                             fzf's git copy, the editor's plugins. It removes nothing, accepts no licence for you,
+#                             and never moves a pin (node's, a release's, a zsh plugin's): those move by hand in
+#                             deps/list.tsv and install/zsh-plugins.tsv. --dry-run says each command and runs none.
+#   dots doctor [--full]      one report, nothing changed: the dependency check, install/link --check, the zsh
+#                             plugins at their pinned commits, a command found twice on the PATH, the editor's
+#                             health summary; --full adds test/run.sh.
+#   dots edit                 the repository in the editor.
+#   dots reload               what to type to start this shell again with the files as they are now.
+#
+# Each step is one line. A step that fails says FAILED and the next ones still run; dots ends with the number of
+# steps that failed (0: all went well).
+set -u
+# The repository: where this file really is (~/.local/bin/dots is a link to it).
+src="$0"
+while [ -L "$src" ]; do
+  to="$(readlink "$src")"
+  case "$to" in /*) src="$to" ;; *) src="$(dirname "$src")/$to" ;; esac
+done
+REPO="$(cd "$(dirname "$src")/.." && pwd -P)"
+case "${DOTS_OS:-$(uname -s)}" in Darwin|macos) OS=macos ;; Linux|linux) OS=linux ;; *) OS=other ;; esac
+say() { printf '%s\n' "$*"; }
+have() { command -v "$1" >/dev/null 2>&1; }
+usage() { say "usage: dots (update|doctor|edit|reload) [--dry-run|--full]   (dots help: what each one does)"; }
+
+DRY=0; failed=0; steps=0
+# step <what, in words> <command...>: one step, said in one line; a failure is counted, never the end.
+step() {
+  local what="$1"; shift; steps=$((steps+1))
+  if [ "$DRY" = 1 ]; then say "WOULD  $what: $*"; return 0; fi
+  say "==     $what: $*"
+  if "$@"; then say "done   $what"; return 0; fi
+  say "FAILED $what"; failed=$((failed+1)); return 1
+}
+note() { say "NOTE   $*"; }
+
+load_node() {
+  export NVM_DIR="${NVM_DIR:-$HOME/.nvm}"
+  # shellcheck disable=SC1091
+  if [ -s "$NVM_DIR/nvm.sh" ]; then . "$NVM_DIR/nvm.sh" >/dev/null 2>&1; fi
+}
+# The list's pin of a row, read from deps/list.tsv: the node version it names.
+node_pin() { awk -F'\t' '$1=="node" {print $4; exit}' "$REPO/deps/list.tsv" | sed -n 's/^special:node://p'; }
+
+update() {
+  [ "${1:-}" = --dry-run ] && DRY=1
+  # Homebrew (macOS): its formulae and casks. HOMEBREW_ACCEPT_EULA is never set: a licence is put to you.
+  if [ "$OS" = macos ] && have brew; then
+    step "Homebrew's list" brew update
+    step "Homebrew's formulae and casks" brew upgrade
+  fi
+  # apt (Debian, Ubuntu): only the list's own apt packages that are installed, never a whole-system upgrade.
+  if [ "$OS" = linux ] && have apt-get; then
+    pk="$(awk -F'\t' '!/^#/ && $5 ~ /^apt:/ {sub(/^apt:/, "", $5); gsub(/,/, " ", $5); print $5}' "$REPO/deps/list.tsv" | tr '\n' ' ')"
+    # shellcheck disable=SC2086
+    step "apt's list" sudo apt-get update && step "the list's apt packages" sudo apt-get install --only-upgrade -y $pk
+  fi
+  # cargo's tools: with cargo-update when cargo can run; when it cannot, what to do instead.
+  if have cargo && [ "$DRY" = 1 ]; then
+    say "WOULD  cargo's tools: cargo install-update -a (when cargo can run and cargo-update is there)"
+  elif have cargo; then
+    if cargo --version >/dev/null 2>&1; then
+      if cargo install-update --version >/dev/null 2>&1; then step "cargo's tools" cargo install-update -a
+      else note "cargo's tools are not updated: cargo-update is not installed (cargo install cargo-update)"; fi
+    else
+      note "cargo cannot run here (rustup names no default toolchain), so its tools are not updated. The list keeps"
+      note "  lsd, bat, fd and ripgrep in Homebrew: brew install lsd bat fd ripgrep, then remove those four from"
+      note "  ~/.cargo/bin yourself (it comes before Homebrew on the PATH). Or: rustup default stable."
+    fi
+  fi
+  # uv: itself when it is its own installer's copy (it keeps a receipt), then its tools and its Pythons.
+  if have uv; then
+    if [ -e "$HOME/.config/uv/uv-receipt.json" ]; then step "uv itself" uv self update
+    else note "uv is not its own installer's copy: its package manager updates it"; fi
+    step "uv's tools" uv tool upgrade --all
+    step "uv's Pythons" uv python upgrade
+  fi
+  # npm's global packages, under the pinned node.
+  load_node
+  if have npm; then step "npm's global packages" npm update -g; fi
+  # The pinned node: installed and made the default if it is not yet. The pin itself moves only in the list.
+  pin="$(node_pin)"
+  if [ -n "$pin" ] && have nvm && [ ! -x "$NVM_DIR/versions/node/$pin/bin/node" ]; then
+    step "the pinned node $pin" nvm install "$pin" && step "node $pin as the default" nvm alias default "$pin"
+  fi
+  # bun, in its own folder.
+  if [ -x "$HOME/.bun/bin/bun" ]; then step "bun" "$HOME/.bun/bin/bun" upgrade; fi
+  # fzf, where a machine has its git copy in ~/.fzf (its own way to update).
+  if [ -d "$HOME/.fzf/.git" ]; then step "fzf's git copy" git -C "$HOME/.fzf" pull --ff-only && step "fzf's binary" "$HOME/.fzf/install" --bin; fi
+  # The editor's plugins, to the newest their specs allow; the lock file in the repository changes with them.
+  if have nvim; then
+    step "the editor's plugins" nvim --headless "+Lazy! sync" +qa
+    [ "$DRY" = 1 ] || note "config/nvim/lazy-lock.json may have changed: look at its diff and commit it"
+  fi
+  # The zsh plugins are pinned: newer commits upstream are named, never fetched into place.
+  note "the zsh plugins stay at their commits in install/zsh-plugins.tsv: move a pin there by hand"
+  finish
+}
+
+doctor() {
+  local f full="${1:-}" d n
+  # The dependency check of this system.
+  case "$OS" in
+    macos) step "the dependency check" /bin/zsh "$REPO/deps/dependencies-macos.zsh" --check ;;
+    linux) step "the dependency check" bash "$REPO/deps/dependencies-debian.bash" --check ;;
+  esac
+  step "the links (install/link --check)" bash "$REPO/install/link" --check --no-plugins
+  # The zsh plugins, each at the commit install/zsh-plugins.tsv pins.
+  d="$HOME/.local/share/zsh/plugins"
+  while IFS="$(printf '\t')" read -r n _repo commit; do
+    case "$n" in ''|\#*) continue ;; esac
+    if [ ! -d "$d/$n/.git" ]; then say "MISSING the zsh plugin $n (install/link fetches it)"; failed=$((failed+1))
+    elif [ "$(git -C "$d/$n" rev-parse HEAD 2>/dev/null)" != "$commit" ]; then say "MOVED  the zsh plugin $n is not at its pinned commit ${commit:0:7}"; failed=$((failed+1))
+    else say "ok     the zsh plugin $n at ${commit:0:7}"; fi
+  done <"$REPO/install/zsh-plugins.tsv"
+  # A command found twice on the PATH: the first one wins, the second is never run.
+  for f in $(printf '%s\n' "$PATH" | tr ':' '\n' | awk '!seen[$0]++' | while IFS= read -r p; do [ -d "$p" ] && ls "$p" 2>/dev/null; done | sort | uniq -d); do
+    case "$f" in gs|nvim|uv|node|fzf|bat|fd|rg|lsd|starship|delta|lazygit|gitleaks|kitty|git|python3)
+      say "TWICE  $f is on the PATH more than once: $(type -ap "$f" | tr '\n' ' ')" ;;
+    esac
+  done
+  # The editor's health, summed up: its warnings and errors counted, the whole saved in a file.
+  if have nvim && [ "$DRY" = 0 ]; then
+    f="${TMPDIR:-/tmp}/dots-health.$$.txt"
+    nvim --headless "+checkhealth" "+w! $f" +qa >/dev/null 2>&1
+    if [ -s "$f" ]; then say "health  the editor: $(grep -c 'WARNING' "$f") warning(s), $(grep -c 'ERROR' "$f") error(s); the whole report: $f"; fi
+  fi
+  if [ "$full" = --full ]; then step "the repository's tests" bash "$REPO/test/run.sh"; fi
+  finish
+}
+
+finish() {
+  if [ "$DRY" = 1 ]; then say "SUMMARY: $steps step(s) would run. Nothing was changed."; exit 0; fi
+  if [ "$failed" = 0 ]; then say "SUMMARY: $steps step(s), all done."; else say "SUMMARY: $failed step(s) failed of $steps: see FAILED above."; fi
+  exit "$failed"
+}
+
+case "${1:-}" in
+  update) shift; update "$@" ;;
+  doctor) shift; doctor "$@" ;;
+  edit)   cd "$REPO" && exec "${EDITOR:-nvim}" . ;;
+  reload) say "To start this shell again with the files as they are now, type: exec \"\$SHELL\" -l   (or reload, the shells' own function)"
+          say "A new terminal reads them too. install/link --check says whether the links still point here." ;;
+  help|-h|--help) sed -n '2,/^set -u$/p' "$0" | sed -e '/^set -u$/d' -e 's/^# \{0,1\}//' ;;
+  "") usage ;;
+  *) say "unknown command: $1"; usage; exit 2 ;;
+esac

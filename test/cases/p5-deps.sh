@@ -103,4 +103,4 @@ cp "$D13/npm-fails" "$FK13/npm"; : >"$D13/calls.log"
 p5_dots update >"$D13/update2.out" 2>&1; ru2=$?
 expect "a step that fails is said, the next steps still run, and dots ends with the number of steps that failed" '[ "$ru2" = 1 ] && has "^FAILED +npm" "$D13/update2.out" && has "^nvim --headless" "$D13/calls.log" && has "1 step\(s\) failed" "$D13/update2.out"'
 p5_dots nonsense >"$D13/bad.out" 2>&1; rb=$?; p5_dots >"$D13/usage.out" 2>&1
-expect "dots with no command prints its usage; an unknown one is refused" '[ "$rb" = 2 ] && has "^usage: dots (update|doctor|edit|reload)" "$D13/usage.out" && has "unknown command: nonsense" "$D13/bad.out"'
+expect "dots with no command prints its usage; an unknown one is refused" '[ "$rb" = 2 ] && has "^usage: dots .*update.*doctor.*edit.*reload" "$D13/usage.out" && has "unknown command: nonsense" "$D13/bad.out"'
