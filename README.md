@@ -305,6 +305,10 @@ team template                            prints the default template, to copy an
   made at its first `up`, kept in the team's state folder (mode 600), read by kitty from a file (never on a command
   line), never printed or written to a repository, and allowing only what the launcher does (`ls`, `launch`,
   `focus-window`, `set-window-title`, `close-window`). A pane's program does not get the window's socket.
+- The window's socket lives in `$XDG_RUNTIME_DIR` where the system has one (Linux), else in `/tmp/team-<user id>`
+  (macOS): a folder the launcher makes with mode 700 and refuses if it is a link, someone else's, or open to others.
+  kitty ignores a socket path longer than the system allows (103 characters on macOS, 107 on Linux), so `team up`
+  refuses, at once and before it makes anything, a team whose socket path would be too long.
 - This needs kitty 0.50 or later: older versions let a crafted request get past password-based remote control. And
   it is not a wall against a program running as the same user that sets out to break it (that program can read
   the password file); it stops a program from driving the window by accident or by finding its socket.
