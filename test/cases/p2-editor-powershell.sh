@@ -113,8 +113,8 @@ fi
 p2_pester="PowerShell: the Pester tests of test/powershell pass"
 if ! command -v pwsh >/dev/null 2>&1; then
   p2_pester="$p2_pester (SKIPPED: pwsh is not installed here)"; p2_pester_run=skip
-elif ! pwsh -NoProfile -NonInteractive -Command 'if (Get-Module -ListAvailable Pester | Where-Object { $_.Version.Major -ge 5 }) { exit 0 } else { exit 1 }' >/dev/null 2>&1; then
-  p2_pester="$p2_pester (SKIPPED: Pester 5 is not installed here)"; p2_pester_run=skip
+elif ! pwsh -NoProfile -NonInteractive -Command 'if (Get-Module -ListAvailable Pester | Where-Object { $_.Version -ge [version]"5.7.1" }) { exit 0 } else { exit 1 }' >/dev/null 2>&1; then
+  p2_pester="$p2_pester (SKIPPED: no Pester 5.7.1 or later here)"; p2_pester_run=skip
 else
   p2_pester_run=run
 fi
