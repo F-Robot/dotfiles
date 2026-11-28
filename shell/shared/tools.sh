@@ -11,8 +11,9 @@ if has_cmd starship; then
   fi
 fi
 
-# fzf: its own shell integration (0.48 and later), else the file its older installer wrote in the home folder
-if has_cmd fzf; then
+# fzf: its own shell integration (0.48 and later), else the file its older installer wrote in the home folder. Key
+# bindings, so only with a line editor (path.sh's _dots_line_editor): with none, its code prints errors.
+if has_cmd fzf && _dots_line_editor; then
   _cached_init fzf "$(command -v fzf)" fzf "--$DOTFILES_SHELL"
   if [ ! -s "$XDG_CACHE_HOME/dotfiles/fzf.$DOTFILES_SHELL" ] && [ -f "$HOME/.fzf.$DOTFILES_SHELL" ]; then
     . "$HOME/.fzf.$DOTFILES_SHELL"

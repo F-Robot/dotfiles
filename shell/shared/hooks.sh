@@ -14,7 +14,8 @@ if has_cmd direnv; then
 fi
 
 # atuin: the history in a local database, searched with ctrl-r (it takes ctrl-r from fzf). The up arrow stays
-# keys.zsh's search by what is typed. zsh only: in bash it needs a preexec framework this setup does not have.
-if has_cmd atuin && [ "$DOTFILES_SHELL" = zsh ]; then
+# keys.zsh's search by what is typed. zsh only: in bash it needs a preexec framework this setup does not have. Key
+# bindings, so only with a line editor.
+if has_cmd atuin && [ "$DOTFILES_SHELL" = zsh ] && _dots_line_editor; then
   _cached_init atuin "$(command -v atuin)" atuin init zsh --disable-up-arrow
 fi
