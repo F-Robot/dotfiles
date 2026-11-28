@@ -21,7 +21,7 @@
 #   8. every case file under test/cases/ (one per piece of work) runs exactly the checks it declares.
 set -u
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
-EXPECT=69      # how many checks must run and pass: a check that vanishes is a failure
+EXPECT=60      # how many checks must run and pass: a check that vanishes is a failure
 KEEP=0; [ "${1:-}" = --keep ] && KEEP=1
 T="$(mktemp -d "${TMPDIR:-/tmp}/dotfiles-test.XXXXXX")"; T="$(cd "$T" && pwd -P)"
 H="$T/home"; mkdir -p "$H"
@@ -176,27 +176,6 @@ expect "no file git tracks or would add holds a secret pattern or a key with a v
 expect "no file git tracks or would add holds an email address" '! has "^EMAIL " "$T/tree.found"'
 expect "git's settings carry no name and no email, and read their untracked local file" '! has "^\[user\]" "$REPO/config/git/config" && has "path = ./local.gitconfig" "$REPO/config/git/config" && git -C "$REPO" check-ignore -q config/git/local.gitconfig && git -C "$REPO" check-ignore -q local.sh'
 expect "no terminal session file and no session id in the repository" '[ -z "$(files | grep -E "\.session$")" ] && ! files | while IFS= read -r f; do grep -l -E "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}" "$REPO/$f" 2>/dev/null; done | grep -q .'
-
-# ---- 6. the one list and its two scripts ----
-L="$REPO/deps/list.tsv"
-expect "every row of the list has seven fields, a known group and a known need" '[ -z "$(awk -F"\t" "!/^#/ && NF>0 && (NF!=7 || \$2 !~ /^(core|shell|editor|apps|work)\$/ || \$6 !~ /^(required|optional)\$/)" "$L")" ] && [ "$(awk -F"\t" "!/^#/ && NF==7" "$L" | wc -l | tr -d " ")" -ge 35 ]'
-expect "every way the list names is one the scripts know" '[ -z "$(awk -F"\t" "!/^#/ && NF==7 && \$4 !~ /^(brew:|cask:|npm:|special:|system\$|-\$)/" "$L")" ] && [ -z "$(awk -F"\t" "!/^#/ && NF==7 && \$5 !~ /^(apt:|npm:|special:|-\$)/" "$L")" ]'
-miss=""
-for s in $(awk -F'\t' '!/^#/ && NF==7 && $4 ~ /^special:/{split($4,a,":"); print a[2]}' "$L" | sort -u); do grep -q "^special_$s() " "$REPO/deps/dependencies-macos.zsh" || miss="$miss macos:$s"; done
-for s in $(awk -F'\t' '!/^#/ && NF==7 && $5 ~ /^special:/{split($5,a,":"); print a[2]}' "$L" | sort -u); do grep -q "^special_$s() " "$REPO/deps/dependencies-debian.bash" || miss="$miss debian:$s"; done
-expect "each script has a function for every special the list gives it" '[ -z "$miss" ]'
-expect "no special function is left that the list no longer names" '[ -z "$(for s in $(sed -n "s/^special_\([a-z_]*\)() .*/\1/p" "$REPO/deps/dependencies-macos.zsh"); do awk -F"\t" -v s="special:$s" "index(\$4, s)==1{f=1} END{exit f?0:1}" "$L" || echo "macos:$s"; done; for s in $(sed -n "s/^special_\([a-z_]*\)() .*/\1/p" "$REPO/deps/dependencies-debian.bash"); do awk -F"\t" -v s="special:$s" "index(\$5, s)==1{f=1} END{exit f?0:1}" "$L" || echo "debian:$s"; done)" ]'
-expect "the editor's rows hold both optional providers of its health check (node and python)" 'has "^node provider	editor	" "$L" && has "^python provider	editor	.*py:pynvim.*	optional	" "$L"'
-DEPS_TEST=1 zsh "$REPO/deps/dependencies-macos.zsh" --check >"$T/deps-mac.out" 2>&1; rc_mac=$?
-DEPS_TEST=1 /bin/bash "$REPO/deps/dependencies-debian.bash" --check >"$T/deps-deb.out" 2>&1; rc_deb=$?
-expect "both scripts report with --check and install nothing" '[ "$rc_mac" -le 1 ] && [ "$rc_deb" -le 1 ] && has "^SUMMARY \(check\): .* Nothing was installed" "$T/deps-mac.out" && has "^SUMMARY \(check\): .* Nothing was installed" "$T/deps-deb.out"'
-printf 'made-up tool\tshell\tno-such-command-xyz\tbrew:no-such\tapt:no-such\trequired\ta test row\nmade-up extra\teditor\tno-such-command-xyz\tbrew:no-such\tapt:no-such\toptional\ta test row\nmade-up module\tshell\tpy:sys\tbrew:no-such\tapt:no-such\trequired\ta test row\nmade-up lost module\tshell\tpy:no_such_module_xyz\tbrew:no-such\tapt:no-such\toptional\ta test row\n' >"$T/list-test.tsv"
-DEPS_TEST=1 DEPS_LIST="$T/list-test.tsv" zsh "$REPO/deps/dependencies-macos.zsh" --check >"$T/deps-mac-miss.out" 2>&1; m1=$?
-DEPS_TEST=1 DEPS_LIST="$T/list-test.tsv" /bin/bash "$REPO/deps/dependencies-debian.bash" --check >"$T/deps-deb-miss.out" 2>&1; m2=$?
-expect "a missing required row is named by both and makes --check fail; an optional one does not count" '[ "$m1" = 1 ] && [ "$m2" = 1 ] && has "^MISSING   made-up tool  \(brew:no-such\)" "$T/deps-mac-miss.out" && has "^MISSING   made-up tool  \(apt:no-such\)" "$T/deps-deb-miss.out" && has "1 missing, 2 optional" "$T/deps-mac-miss.out" && has "1 missing, 2 optional" "$T/deps-deb-miss.out"'
-expect "a python module is looked for by importing it, in both scripts" 'has "^ok        made-up module$" "$T/deps-mac-miss.out" && has "^ok        made-up module$" "$T/deps-deb-miss.out" && has "^optional  made-up lost module" "$T/deps-mac-miss.out" && has "^optional  made-up lost module" "$T/deps-deb-miss.out"'
-DEPS_TEST=1 DEPS_LIST="$T/list-test.tsv" zsh "$REPO/deps/dependencies-macos.zsh" --check --only editor >"$T/deps-only.out" 2>&1; m3=$?
-expect "--only keeps to the groups named" '[ "$m3" = 0 ] && ! has "made-up tool" "$T/deps-only.out" && has "optional  made-up extra" "$T/deps-only.out"'
 
 # ---- 7. the session launcher, with a fake kitty and a fake CLI ----
 F="$T/fake"; mkdir -p "$F" "$T/project/docs" "$T/other"

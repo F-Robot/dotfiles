@@ -1,70 +1,98 @@
-# deps/list.tsv: THE ONE LIST of what a machine needs. Both scripts read it: dependencies-macos.zsh (Homebrew)
-# and dependencies-debian.bash (apt). Seven fields, separated by ONE TAB; a field that does not apply is "-".
+# deps/list.tsv: THE ONE LIST of what a machine needs. Three scripts read it: dependencies-macos.zsh (Homebrew),
+# dependencies-debian.bash (apt) and dependencies-windows.ps1 (winget, then scoop). Nine fields, separated by ONE
+# TAB; a field that does not apply is "-".
 #
 #   name      what the person reads
 #   group     core | shell | editor | apps | work     (--only takes one or more, with commas)
-#   check     how to tell it is there: a command name (several with | : any one is enough), or
-#             path:<file under the home folder>, font:<part of a font file's name>, odbc:<part of a driver's name>,
-#             py:<a python module that python3 can import>
-#   macos     brew:<formula>  cask:<cask>  npm:<package>  system (comes with macOS)  special:<name>[:<argument>]
-#   debian    apt:<package>[,<package>]  npm:<package>  special:<name>[:<argument>]
+#   check     how to tell it is there: a command name (several with | : any one is enough), a command with a floor
+#             (<command>>=<version>: there only at that version or later), or path:<file under the home folder>,
+#             font:<part of a font file's name>, odbc:<part of a driver's name>, py:<a module python3 can import>,
+#             psmodule:<a PowerShell module>
+#   macos     brew:<formula>  cask:<cask>  npm:<package>  psmodule:<module>[@<version>]  system (comes with macOS)
+#             special:<name>[:<argument>]
+#   debian    apt:<package>[,<package>]  npm:<package>  psmodule:<module>[@<version>]  special:<name>[:<argument>]
+#   windows   winget:<id>  scoop:[<bucket>/]<name>  npm:<package>  psmodule:<module>[@<version>]  system
+#             special:<name>[:<argument>]
+#   pin       the exact version a special DOWNLOADS or PIPES INTO A SHELL for this row (a release's tag, an installer's
+#             version), or "-" when a package manager installs it. A pin moves only here, by hand, with the tests.
+#             Where the project publishes checksums for a download, the script checks the download against them.
+#             The one installer piped in without a pin: Homebrew's own (raw.githubusercontent.com/Homebrew/install
+#             HEAD), which Homebrew publishes at no version and which installs only Homebrew itself.
 #   need      required | optional     (optional is installed only with --with-optional)
 #   why       one line: who calls it. For the editor, the line of its own health check (nvim +checkhealth, 26 Nov 2026).
 #
-# A "special" is a function special_<name> in EACH script; test/run.sh fails if a script lacks one the list names.
-# The order matters: a row can need the rows above it (npm needs node, node needs nvm).
+# A "special" is a function special_<name> in each script that names it; the tests fail if a script lacks one the
+# list names, or keeps one the list no longer names. The order matters: a row can need the rows above it (npm needs
+# node, node needs nvm, the Python tools need uv, a PowerShell module needs pwsh).
 
 # ---- core: what everything else is built or fetched with ----
-compiler tools	core	cc	special:xcode_tools	apt:build-essential	required	the editor's parsers are compiled on the machine (health check: "C compiler is installed")
-git	core	git	special:xcode_tools	apt:git	required	every repository; the editor's plugin manager (health check: "git is installed")
-curl	core	curl	system	apt:curl,ca-certificates	required	every installer below; the editor (health check: "curl is installed")
-wget	core	wget	brew:wget	apt:wget	required	the editor's tool installer fetches language servers with it
-unzip	core	unzip	system	apt:unzip	required	the editor's tool installer unpacks with it
-gnupg	core	gpg	brew:gnupg	apt:gnupg	required	signed tags (NPM_CONFIG_SIGN_GIT_TAG); package keys on Debian
-zsh	core	zsh	system	apt:zsh	required	the shell of shell/zsh
-bash completion	core	path:.local/share/bash-completion|path:/usr/share/bash-completion/bash_completion	-	apt:bash-completion	optional	shell/bash/completion.sh reads it where it is
+compiler tools	core	cc|zig	special:xcode_tools	apt:build-essential	winget:zig.zig	-	required	the editor's parsers are compiled on the machine (health check: "C compiler is installed"; zig on Windows)
+git	core	git	special:xcode_tools	apt:git	winget:Git.Git	-	required	every repository; the editor's plugin manager (health check: "git is installed")
+curl	core	curl	system	apt:curl,ca-certificates	system	-	required	every installer below; the editor (health check: "curl is installed")
+wget	core	wget	brew:wget	apt:wget	-	-	required	the editor's tool installer fetches language servers with it (on Windows it uses PowerShell's own)
+unzip	core	unzip	system	apt:unzip	-	-	required	the editor's tool installer unpacks with it (on Windows it uses PowerShell's own)
+gnupg	core	gpg	brew:gnupg	apt:gnupg	winget:GnuPG.GnuPG	-	required	signed tags (NPM_CONFIG_SIGN_GIT_TAG); package keys on Debian
+zsh	core	zsh	system	apt:zsh	-	-	required	the shell of shell/zsh
+bash completion	core	path:.local/share/bash-completion|path:/usr/share/bash-completion/bash_completion	-	apt:bash-completion	-	-	optional	shell/bash/completion.sh reads it where it is
+powershell	core	pwsh>=7.4.0	cask:powershell	special:powershell	winget:Microsoft.PowerShell	-	optional	the third shell (shell/powershell; on Windows its own); Debian takes it from Microsoft's repository
 
 # ---- shell: what the shared aliases, exports and the prompt call ----
-starship	shell	starship	brew:starship	special:starship	required	the prompt of both shells (shell/shared/tools.sh)
-fzf	shell	fzf	brew:fzf	special:fzf	required	ctrl-t and ctrl-r in both shells; the editor's pickers (health check: "fzf is installed")
-lsd	shell	lsd	brew:lsd	apt:lsd	required	the alias ls
-bat	shell	bat|batcat	brew:bat	apt:bat	required	the alias cat
-fd	shell	fd|fdfind	brew:fd	special:fd	required	fzf's file list; the editor (health check: "fd is installed")
-ripgrep	shell	rg	brew:ripgrep	apt:ripgrep	required	the editor's search (health check: "rg is installed")
-trash	shell	trash	system	apt:trash-cli	required	the alias rm; the editor's file tree (health check: "System trash command found")
-git-delta	shell	delta	brew:git-delta	special:delta:0.22.0	required	git's and lazygit's pager (config/git/delta.gitconfig)
-lazygit	shell	lazygit	brew:lazygit	special:lazygit	required	git in the terminal; the editor (health check: "lazygit is installed")
-nvm	shell	path:.nvm/nvm.sh	special:nvm	special:nvm	required	node's version manager (shell/shared/tools.sh)
-node	shell	path:.nvm/versions/node/v24.12.0/bin/node	special:node:v24.12.0	special:node:v24.12.0	required	the pinned node; npm; the editor's language servers
-pm2	shell	pm2	npm:pm2	npm:pm2	optional	the aliases pg, pl, pd, pr
-pnpm	shell	pnpm	npm:pnpm	npm:pnpm	optional	the aliases pn, px
+starship	shell	starship	brew:starship	special:starship	winget:Starship.Starship	v1.27.0	required	the prompt of every shell (shell/shared/tools.sh)
+fzf	shell	fzf>=0.48.0	brew:fzf	special:fzf	winget:junegunn.fzf	v0.75.0	required	ctrl-t and ctrl-r in every shell (0.48.0 or later: `fzf --zsh`); the editor's pickers (health check: "fzf is installed")
+lsd	shell	lsd	brew:lsd	apt:lsd	winget:lsd-rs.lsd	-	required	the alias ls
+bat	shell	bat|batcat	brew:bat	apt:bat	winget:sharkdp.bat	-	required	the alias cat
+fd	shell	fd|fdfind	brew:fd	special:fd	winget:sharkdp.fd	-	required	fzf's file list; the editor (health check: "fd is installed")
+ripgrep	shell	rg	brew:ripgrep	apt:ripgrep	winget:BurntSushi.ripgrep.MSVC	-	required	the editor's search (health check: "rg is installed")
+trash	shell	trash	system	apt:trash-cli	-	-	required	the alias rm; the editor's file tree (health check: "System trash command found")
+git-delta	shell	delta	brew:git-delta	special:delta	winget:dandavison.delta	0.22.0	required	git's pager and diff filter, and lazygit's (config/git/delta.gitconfig); Debian 12 has no package
+lazygit	shell	lazygit>=0.64.0	brew:lazygit	special:lazygit	winget:JesseDuffield.lazygit	v0.66.3	required	git in the terminal (0.64.0 or later: config/lazygit's git.diffRenderers); the editor (health check: "lazygit is installed")
+nvm	shell	path:.nvm/nvm.sh	special:nvm	special:nvm	-	v0.41.0	required	node's version manager (shell/shared/tools.sh)
+node	shell	path:.nvm/versions/node/v26.13.1/bin/node|node>=26.13.1	special:node	special:node	winget:OpenJS.NodeJS.LTS	v26.13.1	required	the pinned node, of the active long-term line (26); npm; the editor's language servers
+pm2	shell	pm2	npm:pm2	npm:pm2	npm:pm2	-	optional	the aliases pg, pl, pd, pr
+pnpm	shell	pnpm	npm:pnpm	npm:pnpm	npm:pnpm	-	optional	the aliases pn, px
+zoxide	shell	zoxide>=0.9.0	brew:zoxide	special:zoxide	winget:ajeetdsouza.zoxide	v0.10.0	optional	z and zi, a folder by part of its name (every shell skips it when missing; Debian 12's package is too old)
+direnv	shell	direnv	brew:direnv	apt:direnv	winget:direnv.direnv	-	optional	a folder's own environment from its .envrc (every shell skips it when missing)
+atuin	shell	atuin	brew:atuin	special:atuin	-	v18.25.1	optional	the shells' history, searchable (zsh and bash skip it when missing; no Windows build)
+tldr	shell	tldr	brew:tlrc	apt:tealdeer	winget:tldr-pages.tlrc	-	required	short examples of a command (Homebrew's and winget's tlrc is the official client; Debian's tealdeer gives the same tldr)
+jq	shell	jq	system	apt:jq	winget:jqlang.jq	-	required	JSON at the prompt and in scripts
+gh	shell	gh	brew:gh	special:gh	winget:GitHub.cli	-	required	GitHub at the prompt; Debian takes it from GitHub's own repository (apt's is years behind)
+btop	shell	btop|btop4win	brew:btop	apt:btop	winget:aristocratos.btop4win	-	optional	the machine's load at a glance
+hyperfine	shell	hyperfine	brew:hyperfine	apt:hyperfine	winget:sharkdp.hyperfine	-	optional	timing a command, for the shells' start budget
+yq	shell	yq	brew:yq	special:yq	winget:MikeFarah.yq	v4.54.3	optional	YAML at the prompt (Debian's own yq is another program, with other words: the release's is the same everywhere)
+psfzf	shell	psmodule:PSFzf	psmodule:PSFzf	psmodule:PSFzf	psmodule:PSFzf	-	optional	fzf's keys in PowerShell (shell/powershell/tools.ps1; it needs fzf and pwsh)
+psreadline	shell	psmodule:PSReadLine@2.2.0	-	-	psmodule:PSReadLine@2.2.0	-	optional	predictions as one types in Windows PowerShell 5.1, which has 2.0 (pwsh 7.4 and later ship 2.2 or later)
 
 # ---- editor: what neovim with this configuration needs (its own health check, and its tool installer) ----
-tree-sitter	editor	tree-sitter	brew:tree-sitter-cli	npm:tree-sitter-cli	required	health check: "tree-sitter (CLI) is installed": the parsers are built with it
-python 3	editor	python3	brew:python3	apt:python3,python3-venv,python3-pip	required	the editor's tool installer builds python tools in their own environments
-sqlite3	editor	sqlite3	system	apt:sqlite3	required	health check: "SQLite3 is available"
-clipboard	editor	pbcopy|xclip|wl-copy	system	apt:xclip	required	health check: "Clipboard tool found"
-imagemagick	editor	magick|convert	brew:imagemagick	apt:imagemagick	required	health check: 'magick' found: pictures inside the editor
-ghostscript	editor	gs	brew:ghostscript	apt:ghostscript	required	health check: 'gs' found: PDF pages inside the editor; also needed by work that builds PDF files
-prettier	editor	prettier	npm:prettier	npm:prettier	optional	the formatter, also outside the editor
-node provider	editor	neovim-node-host	npm:neovim	npm:neovim	optional	health check warning: Missing "neovim" npm package (an optional provider)
-mermaid	editor	mmdc	npm:@mermaid-js/mermaid-cli	npm:@mermaid-js/mermaid-cli	optional	health check: `mmdc` is required to render Mermaid diagrams
-tectonic	editor	tectonic|pdflatex	brew:tectonic	-	optional	health check: `tectonic` or `pdflatex` is required to render LaTeX math
+tree-sitter	editor	tree-sitter>=0.26.1	brew:tree-sitter-cli	special:tree_sitter	scoop:tree-sitter	v0.27.2	required	health check: "tree-sitter (CLI) is installed": the parsers are built with it (0.26.1 or later, not npm's: nvim-treesitter's README)
+python 3	editor	python3|py	brew:python3	apt:python3,python3-venv,python3-pip	winget:Python.Python.3.13	-	required	the editor's tool installer builds python tools in their own environments
+sqlite3	editor	sqlite3	system	apt:sqlite3	winget:SQLite.SQLite	-	required	health check: "SQLite3 is available"
+clipboard	editor	pbcopy|xclip|wl-copy|win32yank	system	apt:xclip,wl-clipboard	scoop:win32yank	-	required	health check: "Clipboard tool found" (xclip for X11, wl-clipboard for Wayland)
+imagemagick	editor	magick|convert	brew:imagemagick	apt:imagemagick	winget:ImageMagick.ImageMagick	-	required	health check: 'magick' found: pictures inside the editor
+ghostscript	editor	gs|gswin64c	brew:ghostscript	apt:ghostscript	scoop:ghostscript	-	required	health check: 'gs' found: PDF pages inside the editor; also needed by work that builds PDF files (winget has no package)
+prettier	editor	prettier	npm:prettier	npm:prettier	npm:prettier	-	optional	the formatter, also outside the editor
+node provider	editor	neovim-node-host	npm:neovim	npm:neovim	npm:neovim	-	optional	health check warning: Missing "neovim" npm package (an optional provider)
+mermaid	editor	mmdc	npm:@mermaid-js/mermaid-cli	npm:@mermaid-js/mermaid-cli	npm:@mermaid-js/mermaid-cli	-	optional	health check: `mmdc` is required to render Mermaid diagrams
+tectonic	editor	tectonic|pdflatex	brew:tectonic	-	scoop:tectonic	-	optional	health check: `tectonic` or `pdflatex` is required to render LaTeX math
+shellcheck	editor	shellcheck	brew:shellcheck	apt:shellcheck	winget:koalaman.shellcheck	-	required	this repository's scripts, checked (test/run.sh runs it when it is there); the editor's shell server uses it
+shfmt	editor	shfmt	brew:shfmt	apt:shfmt	winget:mvdan.shfmt	-	required	the shell scripts' formatter
+stylua	editor	stylua	brew:stylua	special:stylua	winget:JohnnyMorganz.StyLua	v2.6.0	required	the Lua formatter of config/nvim (stylua.toml); apt has none
+pester	editor	psmodule:Pester@5.0.0	psmodule:Pester@5.0.0	psmodule:Pester@5.0.0	psmodule:Pester@5.0.0	-	optional	the PowerShell tests (test/powershell), Pester 5 or later
 
-# ---- apps: the terminal, the editor, the font (install/terminal-and-editor installs this group and links the configs) ----
-kitty	apps	kitty|path:/Applications/kitty.app|path:.local/kitty.app/bin/kitty	cask:kitty	special:kitty	required	the terminal of config/kitty
-neovim	apps	nvim	brew:neovim	special:neovim	required	the editor of config/nvim (LazyVim needs 0.11.2 or later; apt's is older)
-nerd font	apps	font:FiraCodeNerdFont	cask:font-fira-code-nerd-font	special:nerd_font	required	config/kitty/config/fonts.conf names FiraCode Nerd Font; the prompt's and the editor's signs
+# ---- apps: the terminals, the editor, the font (install/terminal-and-editor installs this group and links the configs) ----
+kitty	apps	kitty>=0.36.0|path:/Applications/kitty.app|path:.local/kitty.app/bin/kitty	cask:kitty	special:kitty	-	v0.51.1	required	the terminal of config/kitty (0.36.0 or later: its font line), Homebrew's own on macOS so its updates reach it
+windows terminal	apps	wt	-	-	winget:Microsoft.WindowsTerminal	-	optional	the terminal of config/windows-terminal on Windows
+neovim	apps	nvim>=0.12.0	brew:neovim	special:neovim	winget:Neovim.Neovim	v0.12.6	required	the editor of config/nvim (0.12.0 or later: LazyVim keeps nvim-treesitter at an old commit on 0.11; apt's is older still)
+nerd font	apps	font:FiraCodeNerdFont	cask:font-fira-code-nerd-font	special:nerd_font	scoop:nerd-fonts/FiraCode-NF	v3.5.1	required	the terminals name FiraCode Nerd Font (kitty's fonts.conf, Windows Terminal's fragment); the prompt's and the editor's signs
 
 # ---- work: what the projects on this machine are run with ----
-uv	work	uv	special:uv:0.13.10	special:uv:0.13.10	required	python projects: it installs python itself and builds each environment (its own installer on both systems, so `uv self update` updates it)
-pre-commit	work	pre-commit	special:uv_tool:pre-commit	special:uv_tool:pre-commit	required	the commit hooks of repositories with a .pre-commit-config.yaml (kept on the PATH: a hook installed through uvx breaks when uv's cache is cleaned)
-bun	work	bun	brew:oven-sh/bun/bun	special:bun	required	a JavaScript runtime that some tools' workers run on
-gitleaks	work	gitleaks>=8.25.0	brew:gitleaks	special:gitleaks:v8.30.1	required	the secret scan, by hand and in commit hooks that call it (8.25.0 or later: the `git` command and top-level [[allowlists]])
-unixodbc	work	odbcinst	brew:unixodbc	apt:unixodbc,unixodbc-dev	required	database drivers are loaded through it
-sql server driver	work	odbc:ODBC Driver 18	special:msodbcsql	special:msodbcsql	required	Microsoft's ODBC driver 18; its licence is put to the person, never accepted for them
-vercel	work	vercel	npm:vercel	npm:vercel	required	the hosting service's CLI
-claude	work	claude	special:claude	special:claude	required	the assistant's CLI, by its own installer
+uv	work	uv	special:uv	special:uv	winget:astral-sh.uv	0.13.10	required	python projects: it installs python itself and builds each environment (its own installer on macOS and Debian, so `uv self update` updates it)
+pre-commit	work	pre-commit	special:uv_tool:pre-commit	special:uv_tool:pre-commit	special:uv_tool:pre-commit	-	required	the commit hooks of repositories with a .pre-commit-config.yaml (kept on the PATH: a hook installed through uvx breaks when uv's cache is cleaned)
+bun	work	bun	brew:bun	special:bun	winget:Oven-sh.Bun	bun-v1.4.5	required	a JavaScript runtime that some tools' workers run on
+gitleaks	work	gitleaks>=8.25.0	brew:gitleaks	special:gitleaks	winget:Gitleaks.Gitleaks	v8.30.1	required	the secret scan, by hand and in commit hooks that call it (8.25.0 or later: the `git` command and top-level [[allowlists]])
+unixodbc	work	odbcinst	brew:unixodbc	apt:unixodbc,unixodbc-dev	-	-	required	database drivers are loaded through it (Windows has its own driver manager)
+sql server driver	work	odbc:ODBC Driver 18	special:msodbcsql	special:msodbcsql	winget:Microsoft.msodbcsql.18	-	required	Microsoft's ODBC driver 18; its licence is put to the person, never accepted for them
+vercel	work	vercel	npm:vercel	npm:vercel	npm:vercel	-	required	the hosting service's CLI
+claude	work	claude	special:claude	special:claude	special:claude	2.1.332	required	the assistant's CLI, by its own installer at the pinned version (it then updates itself)
 
 # ---- an editor row that needs uv, so it stands after it ----
-python provider	editor	pynvim-python|py:pynvim	special:uv_tool:pynvim	apt:python3-pynvim	optional	health check warning: no Python that can `import neovim` (an optional provider; the editor looks for pynvim-python)
+python provider	editor	pynvim-python|py:pynvim	special:uv_tool:pynvim	apt:python3-pynvim	special:uv_tool:pynvim	-	optional	health check warning: no Python that can `import neovim` (an optional provider; the editor looks for pynvim-python)

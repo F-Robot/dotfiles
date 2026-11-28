@@ -1,6 +1,6 @@
 #!/bin/zsh
-# deps/dependencies-macos.zsh: installs what deps/list.tsv names, on macOS, with Homebrew. Its twin for Debian
-# and Ubuntu is dependencies-debian.bash: the same list, the same flags.
+# deps/dependencies-macos.zsh: installs what deps/list.tsv names, on macOS, with Homebrew. Its twins are
+# dependencies-debian.bash (Debian and Ubuntu) and dependencies-windows.ps1: the same list, the same flags.
 #
 #   dependencies-macos.zsh --check                  reports what is there and what is missing; installs nothing
 #   dependencies-macos.zsh                          installs every REQUIRED row that is missing
@@ -71,6 +71,8 @@ present() {
                [[ -n "$(print -l "$HOME"/Library/Fonts/*${p}*(N) /Library/Fonts/*${p}*(N))" ]] && return 0 ;;
       odbc:*)  have odbcinst && odbcinst -q -d 2>/dev/null | grep -q -- "${c#odbc:}" && return 0 ;;
       py:*)    usable python3 && python3 -c "import ${c#py:}" >/dev/null 2>&1 && return 0 ;;
+      psmodule:*) p=${c#psmodule:}; want=0.0; [[ $p == *@* ]] && want=${p#*@}
+               have pwsh && pwsh -NoProfile -Command "if (Get-Module -ListAvailable -Name '${p%%@*}' | Where-Object { \$_.Version -ge [version]'$want' }) { exit 0 } else { exit 1 }" >/dev/null 2>&1 && return 0 ;;
       *'>='*)  cmd=${c%%>=*}; want=${c#*>=}
                if usable $cmd; then
                  got=$(version_of $cmd)
@@ -129,26 +131,26 @@ special_xcode_tools() {
   xcode-select --install || true
   return 1
 }
-special_nvm() {
+special_nvm() {   # the pin: nvm's installer, at that tag
   # PROFILE=/dev/null: nvm's installer must not write into the home's start files; shell/shared/tools.sh loads nvm.
-  curl -fsSL https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.3/install.sh | PROFILE=/dev/null bash
+  curl -fsSL "https://raw.githubusercontent.com/nvm-sh/nvm/${PIN:?the row names no pin}/install.sh" | PROFILE=/dev/null bash
 }
-special_node() {
+special_node() {   # the pin: the node version, made nvm's default
   load_node
   have nvm || { say "    nvm is not loaded: the row above must succeed first"; return 1 }
-  nvm install "$1" && nvm alias default "$1"
+  nvm install "${PIN:?the row names no pin}" && nvm alias default "$PIN"
 }
 special_msodbcsql() {
   say "    Microsoft's ODBC driver: Homebrew shows Microsoft's licence and asks YOU to accept it."
   brew tap microsoft/mssql-release https://github.com/Microsoft/homebrew-mssql-release && brew install msodbcsql18
 }
-special_claude() {
-  curl -fsSL https://claude.ai/install.sh | bash
+special_claude() {   # the pin: the version its installer installs (it checks its own download; then it updates itself)
+  curl -fsSL https://claude.ai/install.sh | bash -s "${PIN:?the row names no pin}"
 }
-special_uv() {   # $1: the version, e.g. 0.13.10
-  # uv's own installer, the same on both systems, so `uv self update` updates it. The per-version installer carries
-  # that version's checksums. UV_NO_MODIFY_PATH: shell/shared/path.sh already puts ~/.local/bin on the PATH.
-  curl -LsSf "https://astral.sh/uv/${1:?the row names no version}/install.sh" | env UV_NO_MODIFY_PATH=1 sh
+special_uv() {   # the pin: uv's version
+  # uv's own installer, the same on both POSIX systems, so `uv self update` updates it. The per-version installer
+  # carries that version's checksums. UV_NO_MODIFY_PATH: shell/shared/path.sh already puts ~/.local/bin on the PATH.
+  curl -LsSf "https://astral.sh/uv/${PIN:?the row names no pin}/install.sh" | env UV_NO_MODIFY_PATH=1 sh
 }
 special_uv_tool() {   # $1: the Python tool
   # A Python tool in its own environment, its command in ~/.local/bin, where it stays: Homebrew's python refuses a
@@ -158,6 +160,17 @@ special_uv_tool() {   # $1: the Python tool
   uv tool install "$1"
 }
 
+# install_psmodule <module>[@<minimum version>]: a PowerShell module for this user, from the PowerShell Gallery,
+# through pwsh 7.4 or later's own PSResourceGet. -TrustRepository trusts the Gallery for this one install, which
+# this row asked for; no licence is accepted for the person.
+install_psmodule() {
+  local m=${1%%@*} v=""
+  [[ $1 == *@* ]] && v=${1#*@}
+  have pwsh || { say "    pwsh is not there yet: the powershell row must succeed first"; return 1 }
+  if [[ -n $v ]]; then pwsh -NoProfile -Command "Install-PSResource -Name '$m' -Version '[$v,)' -Scope CurrentUser -TrustRepository"
+  else pwsh -NoProfile -Command "Install-PSResource -Name '$m' -Scope CurrentUser -TrustRepository"; fi
+}
+
 install_row() {   # $1: the macos field
   local how=$1 kind arg
   kind=${how%%:*}; arg=${how#*:}
@@ -165,6 +178,7 @@ install_row() {   # $1: the macos field
     brew)    brew install $arg ;;
     cask)    brew install --cask $arg ;;
     npm)     load_node; have npm || { say "    npm is not there yet: node's row must succeed first"; return 1 }; npm install -g $arg ;;
+    psmodule) install_psmodule "$arg" ;;
     special) if (( ${+functions[special_${arg%%:*}]} )); then
                if [[ $arg == *:* ]]; then special_${arg%%:*} "${arg#*:}"; else special_${arg%%:*}; fi
              else say "    no function special_${arg%%:*} in this script"; return 1; fi ;;
@@ -188,15 +202,16 @@ if (( ! CHECK )) && ! have brew; then
   done
   if (( needs_brew )); then
     say "Homebrew is not installed. Its own installer runs now and asks for your Mac's password."
-    /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)" || { say "Homebrew was not installed; nothing else was tried."; exit 1 }
+    /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"   # the list's one unpinned installer: Homebrew publishes it at no version || { say "Homebrew was not installed; nothing else was tried."; exit 1 }
     load_brew || { say "Homebrew is installed but not found; open a new terminal and run this script again."; exit 1 }
   fi
 fi
 
 for row in $rows; do
   parts=("${(@ps:\t:)row}")
-  if (( ${#parts} != 7 )); then say "BAD ROW (${#parts} fields, 7 wanted): ${parts[1]}"; failed=$((failed+1)); continue; fi
-  name=${parts[1]}; group=${parts[2]}; check=${parts[3]}; how=${parts[4]}; need=${parts[6]}
+  if (( ${#parts} != 9 )); then say "BAD ROW (${#parts} fields, 9 wanted): ${parts[1]}"; failed=$((failed+1)); continue; fi
+  name=${parts[1]}; group=${parts[2]}; check=${parts[3]}; how=${parts[4]}; PIN=${parts[7]}; need=${parts[8]}
+  [[ $PIN == - ]] && PIN=""
   if [[ -n $ONLY && $ONLY != *,$group,* ]]; then continue; fi
   if [[ $how == - ]]; then continue; fi                      # not for macOS
   if present "$check"; then

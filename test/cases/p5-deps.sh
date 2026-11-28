@@ -22,9 +22,9 @@ expect "a second --undo finishes it: the home is back byte for byte and link for
 D9="$T/deps9"; mkdir -p "$D9/bin" "$D9/home/.cargo/bin"
 p5_tool() { printf '#!/bin/sh\n[ "$1" = --version ] && echo "%s %s"\n' "$2" "$3" >"$1"; chmod +x "$1"; }
 p5_tool "$D9/bin/p5-new" p5-new 2.4.1; p5_tool "$D9/bin/p5-old" p5-old 1.9.0; p5_tool "$D9/home/.cargo/bin/p5-cargo" p5-cargo 0.5.0
-{ printf 'p5 new\tshell\tp5-new>=2.0.0\tbrew:p5-new\tapt:p5-new\trequired\ta test row\n'
-  printf 'p5 old\tshell\tp5-old>=2.0.0\tbrew:p5-old\tapt:p5-old\trequired\ta test row\n'
-  printf 'p5 cargo\tshell\tp5-cargo\tbrew:p5-cargo\tapt:p5-cargo\trequired\ta test row\n'; } >"$D9/list.tsv"
+{ printf 'p5 new\tshell\tp5-new>=2.0.0\tbrew:p5-new\tapt:p5-new\twinget:No.Such\t-\trequired\ta test row\n'
+  printf 'p5 old\tshell\tp5-old>=2.0.0\tbrew:p5-old\tapt:p5-old\twinget:No.Such\t-\trequired\ta test row\n'
+  printf 'p5 cargo\tshell\tp5-cargo\tbrew:p5-cargo\tapt:p5-cargo\twinget:No.Such\t-\trequired\ta test row\n'; } >"$D9/list.tsv"
 p5_deps9() { env -i HOME="$D9/home" PATH="$D9/bin:$D9/home/.cargo/bin:$BARE" DEPS_TEST=1 DEPS_LIST="$D9/list.tsv" "$@" --check; }
 p5_deps9 zsh "$REPO/deps/dependencies-macos.zsh" >"$D9/mac.out" 2>&1; r91=$?
 p5_deps9 /bin/bash "$REPO/deps/dependencies-debian.bash" >"$D9/deb.out" 2>&1; r92=$?
@@ -45,9 +45,9 @@ printf '#!/bin/sh\necho "gitleaks version 8.30.1"\n' >"$D10/pack/gitleaks"; prin
 chmod +x "$D10/pack/gitleaks" "$D10/pack/delta-0.22.0-x86_64-unknown-linux-gnu/delta"
 (cd "$D10/pack" && tar -czf "$FX/gitleaks_8.30.1_linux_x64.tar.gz" gitleaks && tar -czf "$FX/delta-0.22.0-x86_64-unknown-linux-gnu.tar.gz" delta-0.22.0-x86_64-unknown-linux-gnu)
 printf '%s  gitleaks_8.30.1_linux_x64.tar.gz\n' "$(shasum -a 256 "$FX/gitleaks_8.30.1_linux_x64.tar.gz" | cut -d' ' -f1)" >"$FX/gitleaks_8.30.1_checksums.txt"
-{ printf 'sql server driver\twork\todbc:ODBC Driver 18\tspecial:msodbcsql\tspecial:msodbcsql\trequired\ta test row\n'
-  printf 'gitleaks\twork\tgitleaks>=8.25.0\tbrew:gitleaks\tspecial:gitleaks:v8.30.1\trequired\ta test row\n'
-  printf 'git-delta\tshell\tdelta\tbrew:git-delta\tspecial:delta:0.22.0\trequired\ta test row\n'; } >"$D10/list.tsv"
+{ printf 'sql server driver\twork\todbc:ODBC Driver 18\tspecial:msodbcsql\tspecial:msodbcsql\twinget:Microsoft.msodbcsql.18\t-\trequired\ta test row\n'
+  printf 'gitleaks\twork\tgitleaks>=8.25.0\tbrew:gitleaks\tspecial:gitleaks\twinget:Gitleaks.Gitleaks\tv8.30.1\trequired\ta test row\n'
+  printf 'git-delta\tshell\tdelta\tbrew:git-delta\tspecial:delta\twinget:dandavison.delta\t0.22.0\trequired\ta test row\n'; } >"$D10/list.tsv"
 p5_deb10() { env -i HOME="$D10/home" PATH="$FK:$BARE" DEPS_TEST=1 DEPS_ARCH=x86_64 DEPS_LIST="$D10/list.tsv" DEPS_OS_RELEASE="$D10/os-release" DEPS_TTY="$D10/answer" /bin/bash "$REPO/deps/dependencies-debian.bash"; }
 p5_deb10 >"$D10/run1.out" 2>&1
 expect "Debian's driver comes from Microsoft's own package for the release, with the library its page names, the old list removed" 'has "^https://packages.microsoft.com/config/debian/13/packages-microsoft-prod.deb$" "$D10/curl.log" && ! has "microsoft.asc" "$D10/curl.log" && has "^sudo rm -f /etc/apt/sources.list.d/mssql-release.list$" "$D10/sudo.log" && has "^sudo dpkg -i " "$D10/sudo.log" && has "^sudo ACCEPT_EULA=Y apt-get install -y msodbcsql18 libgssapi-krb5-2$" "$D10/sudo.log"'
@@ -62,15 +62,15 @@ D11="$T/deps11"; mkdir -p "$D11/fake" "$D11/fixtures" "$D11/home"
 printf '#!/bin/sh\nout=""; url=""\nwhile [ $# -gt 0 ]; do case "$1" in -o) out="$2"; shift ;; http*) url="$1" ;; esac; shift; done\necho "$url" >>"%s/curl.log"\nf="%s/${url##*/}"\n[ -f "$f" ] || exit 22\nif [ -n "$out" ]; then cp "$f" "$out"; else cat "$f"; fi\n' "$D11" "$D11/fixtures" >"$D11/fake/curl"
 printf '#!/bin/sh\n# uv'"'"'s installer, made up: puts a uv in ~/.local/bin that writes down each call and makes the tool it installs\nmkdir -p "$HOME/.local/bin"\nprintf '"'"'#!/bin/sh\\necho "uv $*" >>"%s/uv.log"\\n[ "$1 $2" = "tool install" ] && printf "#!/bin/sh\\\\n" >"$HOME/.local/bin/$3" && chmod +x "$HOME/.local/bin/$3"\\n'"'"' >"$HOME/.local/bin/uv"\nchmod +x "$HOME/.local/bin/uv"\n' "$D11" >"$D11/fixtures/install.sh"
 chmod +x "$D11/fake/curl"
-{ printf 'uv\twork\tuv\tspecial:uv:0.13.10\tspecial:uv:0.13.10\trequired\ta test row\n'
-  printf 'pre-commit\twork\tpre-commit\tspecial:uv_tool:pre-commit\tspecial:uv_tool:pre-commit\trequired\ta test row\n'; } >"$D11/list.tsv"
+{ printf 'uv\twork\tuv\tspecial:uv\tspecial:uv\twinget:astral-sh.uv\t0.13.10\trequired\ta test row\n'
+  printf 'pre-commit\twork\tpre-commit\tspecial:uv_tool:pre-commit\tspecial:uv_tool:pre-commit\tspecial:uv_tool:pre-commit\t-\trequired\ta test row\n'; } >"$D11/list.tsv"
 p5_env11() { env -i HOME="$D11/home" PATH="$D11/fake:$D11/home/.local/bin:$BARE" DEPS_TEST=1 DEPS_NO_BREW=1 DEPS_LIST="$D11/list.tsv" "$@"; }
 p5_env11 zsh "$REPO/deps/dependencies-macos.zsh" >"$D11/mac.out" 2>&1
 expect "macOS: uv comes from its own installer at the row's version, and pre-commit through uv tool install" 'has "^https://astral.sh/uv/0.13.10/install.sh$" "$D11/curl.log" && has "^uv tool install pre-commit$" "$D11/uv.log" && has "installed: uv" "$D11/mac.out" && has "installed: pre-commit" "$D11/mac.out"'
 rm -rf "$D11/home"; mkdir -p "$D11/home"; : >"$D11/curl.log"; : >"$D11/uv.log"
 p5_env11 /bin/bash "$REPO/deps/dependencies-debian.bash" >"$D11/deb.out" 2>&1
 expect "Debian: the same: uv from its own installer at the row's version, then pre-commit through it" 'has "^https://astral.sh/uv/0.13.10/install.sh$" "$D11/curl.log" && has "^uv tool install pre-commit$" "$D11/uv.log" && has "installed: pre-commit" "$D11/deb.out"'
-expect "the list holds pre-commit as a required row through uv, and the editor's python provider through uv on macOS" 'has "^pre-commit	work	pre-commit	special:uv_tool:pre-commit	special:uv_tool:pre-commit	required	" "$REPO/deps/list.tsv" && has "^python provider	editor	[^	]*	special:uv_tool:pynvim	" "$REPO/deps/list.tsv" && ! has "^special_pynvim\(\)" "$REPO/deps/dependencies-macos.zsh"'
+expect "the list holds pre-commit as a required row through uv, and the editor's python provider through uv on macOS" 'has "^pre-commit	work	pre-commit	special:uv_tool:pre-commit	special:uv_tool:pre-commit	special:uv_tool:pre-commit	-	required	" "$REPO/deps/list.tsv" && has "^python provider	editor	[^	]*	special:uv_tool:pynvim	" "$REPO/deps/list.tsv" && ! has "^special_pynvim\(\)" "$REPO/deps/dependencies-macos.zsh"'
 
 # ---- the new links, in a copy of the repository that holds what they point at: the small tools' folders, readline's
 # file, the dots command; and PowerShell's profile on macOS and Linux, a two-line stub like the shells' start files ----

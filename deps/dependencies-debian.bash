@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# deps/dependencies-debian.bash: installs what deps/list.tsv names, on Debian and Ubuntu, with apt. Its twin for
-# macOS is dependencies-macos.zsh: the same list, the same flags.
+# deps/dependencies-debian.bash: installs what deps/list.tsv names, on Debian and Ubuntu, with apt. Its twins are
+# dependencies-macos.zsh and dependencies-windows.ps1: the same list, the same flags.
 #
 #   dependencies-debian.bash --check                reports what is there and what is missing; installs nothing
 #   dependencies-debian.bash                        installs every REQUIRED row that is missing
@@ -75,7 +75,7 @@ version_of() { perl -e 'alarm 5; exec @ARGV' -- "$1" --version </dev/null 2>/dev
 # had a floor) and OLD (what an older copy has, when that is all there is).
 FOUND=""; VER=""; OLD=""
 present() {
-  local c rest="$1" cmd want got
+  local c rest="$1" cmd want got p
   FOUND=""; VER=""; OLD=""
   while [ -n "$rest" ]; do
     c="${rest%%|*}"
@@ -86,6 +86,8 @@ present() {
       font:*)  if ls "$HOME"/.local/share/fonts/*/*"${c#font:}"* "$HOME"/.local/share/fonts/*"${c#font:}"* /usr/share/fonts/*/*"${c#font:}"* >/dev/null 2>&1; then return 0; fi ;;
       odbc:*)  if have odbcinst && odbcinst -q -d 2>/dev/null | grep -q -- "${c#odbc:}"; then return 0; fi ;;
       py:*)    if have python3 && python3 -c "import ${c#py:}" >/dev/null 2>&1; then return 0; fi ;;
+      psmodule:*) p="${c#psmodule:}"; want=0.0; case "$p" in *@*) want="${p#*@}" ;; esac
+               if have pwsh && pwsh -NoProfile -Command "if (Get-Module -ListAvailable -Name '${p%%@*}' | Where-Object { \$_.Version -ge [version]'$want' }) { exit 0 } else { exit 1 }" >/dev/null 2>&1; then return 0; fi ;;
       *'>='*)  cmd="${c%%>=*}"; want="${c#*>=}"
                if have "$cmd"; then
                  got="$(version_of "$cmd")"
@@ -134,17 +136,41 @@ apt_install() {
 }
 
 # ---- the specials: one function for each special:<name> the list gives to Debian ----
-latest_release() {   # $1: owner/repository on GitHub; prints the newest release's tag
-  curl -fsSL "https://api.github.com/repos/$1/releases/latest" | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | sed -n '1p'
+# A special that downloads takes its version from the row's pin ($PIN), never "the latest", and checks the download
+# against its project's checksums where the project publishes them (fetch, above).
+gh_release() { printf 'https://github.com/%s/releases/download/%s' "$1" "${PIN:?the row names no pin}"; }
+# install_bin <file> <name>: a program into ~/.local/bin, made executable.
+install_bin() { mkdir -p "$BIN" && install -m 755 "$1" "$BIN/$2"; }
+# ms_repo: Microsoft's own repository package for this release (the list and the right key for it), once.
+ms_repo() {
+  local id ver tmp rc os="${DEPS_OS_RELEASE:-/etc/os-release}"
+  if [ -e /etc/apt/sources.list.d/microsoft-prod.list ] && [ -z "${DEPS_TEST:-}" ]; then return 0; fi
+  # shellcheck disable=SC1090
+  id="$(. "$os" && echo "$ID")"; ver="$(. "$os" && echo "$VERSION_ID")"
+  if [ "$id" = debian ]; then ver="${ver%%.*}"; fi
+  tmp="$(mktemp -d)"
+  fetch "https://packages.microsoft.com/config/$id/$ver/packages-microsoft-prod.deb" "$tmp/microsoft-prod.deb" || { rm -rf "${tmp:?}"; return 1; }
+  # A list an older version of this script wrote by hand would name the same repository twice: it goes first.
+  sudo rm -f /etc/apt/sources.list.d/mssql-release.list
+  sudo dpkg -i "$tmp/microsoft-prod.deb"; rc=$?; rm -rf "${tmp:?}"; [ "$rc" = 0 ] || return 1
+  sudo apt-get update
 }
 special_starship() {
-  mkdir -p "$BIN"
-  curl -fsSL https://starship.rs/install.sh | sh -s -- --yes --bin-dir "$BIN"
+  local a tmp rc u; u="$(gh_release starship/starship)"
+  case "$ARCH" in aarch64|arm64) a=aarch64 ;; *) a=x86_64 ;; esac
+  tmp="$(mktemp -d)"
+  fetch "$u/starship-$a-unknown-linux-musl.tar.gz" "$tmp/s.tar.gz" "$u/starship-$a-unknown-linux-musl.tar.gz.sha256" \
+    && tar -xzf "$tmp/s.tar.gz" -C "$tmp" starship && install_bin "$tmp/starship" starship
+  rc=$?; rm -rf "${tmp:?}"; return $rc
 }
 special_fzf() {
-  # apt's fzf is too old for `fzf --bash`; its own folder is where the shell files already look.
-  if [ ! -d "$HOME/.fzf" ]; then git clone --depth 1 https://github.com/junegunn/fzf.git "$HOME/.fzf" || return 1; fi
-  "$HOME/.fzf/install" --key-bindings --completion --no-update-rc
+  # apt's fzf is too old for `fzf --bash` (0.48.0); the release's binary, in ~/.local/bin.
+  local a tmp rc u v; u="$(gh_release junegunn/fzf)"; v="${PIN#v}"
+  case "$ARCH" in aarch64|arm64) a=arm64 ;; *) a=amd64 ;; esac
+  tmp="$(mktemp -d)"
+  fetch "$u/fzf-$v-linux_$a.tar.gz" "$tmp/f.tar.gz" "$u/fzf_${v}_checksums.txt" \
+    && tar -xzf "$tmp/f.tar.gz" -C "$tmp" fzf && install_bin "$tmp/fzf" fzf
+  rc=$?; rm -rf "${tmp:?}"; return $rc
 }
 special_fd() {
   apt_install fd-find || return 1
@@ -152,25 +178,25 @@ special_fd() {
   if ! have fd && have fdfind; then ln -s "$(command -v fdfind)" "$BIN/fd"; fi   # Debian names the program fdfind
 }
 special_lazygit() {
-  local tag a tmp
-  tag="$(latest_release jesseduffield/lazygit)"; [ -n "$tag" ] || return 1
+  local a tmp rc u v; u="$(gh_release jesseduffield/lazygit)"; v="${PIN#v}"
   case "$ARCH" in aarch64|arm64) a=arm64 ;; *) a=x86_64 ;; esac
-  tmp="$(mktemp -d)"; mkdir -p "$BIN"
-  curl -fsSL "https://github.com/jesseduffield/lazygit/releases/download/$tag/lazygit_${tag#v}_Linux_$a.tar.gz" | tar -xz -C "$tmp" lazygit && install -m 755 "$tmp/lazygit" "$BIN/lazygit"
-  local rc=$?; rm -rf "${tmp:?}"; return $rc
+  tmp="$(mktemp -d)"
+  fetch "$u/lazygit_${v}_linux_$a.tar.gz" "$tmp/l.tar.gz" "$u/checksums.txt" \
+    && tar -xzf "$tmp/l.tar.gz" -C "$tmp" lazygit && install_bin "$tmp/lazygit" lazygit
+  rc=$?; rm -rf "${tmp:?}"; return $rc
 }
-special_nvm() {
+special_nvm() {   # the pin: nvm's installer, at that tag
   # PROFILE=/dev/null: nvm's installer must not write into the home's start files; shell/shared/tools.sh loads nvm.
-  curl -fsSL https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.3/install.sh | PROFILE=/dev/null bash
+  curl -fsSL "https://raw.githubusercontent.com/nvm-sh/nvm/${PIN:?the row names no pin}/install.sh" | PROFILE=/dev/null bash
 }
-special_node() {
+special_node() {   # the pin: the node version, made nvm's default
   load_node
   have nvm || { say "    nvm is not loaded: the row above must succeed first"; return 1; }
-  nvm install "$1" && nvm alias default "$1"
+  nvm install "${PIN:?the row names no pin}" && nvm alias default "$PIN"
 }
-special_uv() {   # $1: the version, e.g. 0.13.10
+special_uv() {   # the pin: uv's version
   # uv's own per-version installer (it carries that version's checksums), so `uv self update` updates it.
-  curl -LsSf "https://astral.sh/uv/${1:?the row names no version}/install.sh" | env UV_NO_MODIFY_PATH=1 sh
+  curl -LsSf "https://astral.sh/uv/${PIN:?the row names no pin}/install.sh" | env UV_NO_MODIFY_PATH=1 sh
 }
 special_uv_tool() {   # $1: the Python tool
   # A Python tool in its own environment, its command in ~/.local/bin, where it stays (a tool run through uvx, a
@@ -179,79 +205,152 @@ special_uv_tool() {   # $1: the Python tool
   uv tool install "$1"
 }
 special_bun() {
-  local a tmp
+  local a tmp rc u; u="$(gh_release oven-sh/bun)"
   case "$ARCH" in aarch64|arm64) a=aarch64 ;; *) a=x64 ;; esac
   tmp="$(mktemp -d)"; mkdir -p "$HOME/.bun/bin"
-  curl -fsSL -o "$tmp/bun.zip" "https://github.com/oven-sh/bun/releases/latest/download/bun-linux-$a.zip" && unzip -q -o "$tmp/bun.zip" -d "$tmp" && install -m 755 "$tmp/bun-linux-$a/bun" "$HOME/.bun/bin/bun"
-  local rc=$?; rm -rf "${tmp:?}"; if [ $rc = 0 ]; then PATH="$HOME/.bun/bin:$PATH"; fi; return $rc
+  fetch "$u/bun-linux-$a.zip" "$tmp/bun.zip" "$u/SHASUMS256.txt" && unzip -q -o "$tmp/bun.zip" -d "$tmp" \
+    && install -m 755 "$tmp/bun-linux-$a/bun" "$HOME/.bun/bin/bun"
+  rc=$?; rm -rf "${tmp:?}"; if [ $rc = 0 ]; then PATH="$HOME/.bun/bin:$PATH"; fi; return $rc
 }
 special_msodbcsql() {
-  local id ver answer tmp rc os="${DEPS_OS_RELEASE:-/etc/os-release}"
-  # shellcheck disable=SC1090
-  id="$(. "$os" && echo "$ID")"; ver="$(. "$os" && echo "$VERSION_ID")"
-  if [ "$id" = debian ]; then ver="${ver%%.*}"; fi
+  local answer
   say "    Microsoft's ODBC driver 18 has a licence: https://aka.ms/odbc18eula"
   printf '    Do you accept it? Type yes to install the driver: '
   read -r answer <"${DEPS_TTY:-/dev/tty}" || answer=""
   [ "$answer" = yes ] || { say "    not accepted: the driver is not installed"; return 1; }
-  # Microsoft's own package writes the repository's list and its key together, the right key for each release (a
-  # newer release's repository is signed by a newer key). A list an older version of this script wrote by hand
-  # would name the same repository twice, so it goes first.
-  tmp="$(mktemp -d)"
-  fetch "https://packages.microsoft.com/config/$id/$ver/packages-microsoft-prod.deb" "$tmp/microsoft-prod.deb" || { rm -rf "${tmp:?}"; return 1; }
-  sudo rm -f /etc/apt/sources.list.d/mssql-release.list
-  sudo dpkg -i "$tmp/microsoft-prod.deb"; rc=$?; rm -rf "${tmp:?}"; [ "$rc" = 0 ] || return 1
+  ms_repo || return 1
   # libgssapi-krb5-2: the driver links it but its package does not declare it (Microsoft's install page)
-  sudo apt-get update && sudo ACCEPT_EULA=Y apt-get install -y msodbcsql18 libgssapi-krb5-2
+  sudo ACCEPT_EULA=Y apt-get install -y msodbcsql18 libgssapi-krb5-2
 }
-special_gitleaks() {   # $1: the version, e.g. v8.30.1
+special_powershell() {
+  # Microsoft's repository has PowerShell for these releases on amd64; on another machine, its release by hand.
+  case "$ARCH" in x86_64|amd64) ;; *) say "    Microsoft's repository has PowerShell for amd64 only: on $ARCH, see its install page"; return 1 ;; esac
+  ms_repo && sudo apt-get install -y powershell
+}
+special_gh() {
+  # GitHub's own repository (apt's gh is years behind), the way its install page says: its key, then its list.
+  local tmp rc arch
+  arch="$(dpkg --print-architecture 2>/dev/null || echo amd64)"
+  tmp="$(mktemp -d)"
+  fetch https://cli.github.com/packages/githubcli-archive-keyring.gpg "$tmp/gh.gpg" || { rm -rf "${tmp:?}"; return 1; }
+  sudo mkdir -p -m 755 /etc/apt/keyrings && sudo install -m 644 "$tmp/gh.gpg" /etc/apt/keyrings/githubcli-archive-keyring.gpg
+  rc=$?; rm -rf "${tmp:?}"; [ "$rc" = 0 ] || return 1
+  printf 'deb [arch=%s signed-by=/etc/apt/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main\n' "$arch" \
+    | sudo tee /etc/apt/sources.list.d/github-cli.list >/dev/null && sudo apt-get update && sudo apt-get install -y gh
+}
+special_gitleaks() {
   # apt's gitleaks is too old for hooks that run `gitleaks git` with top-level [[allowlists]] (8.25.0 or later),
-  # or missing: the release's own build, checked against the project's checksums, under ~/.local/bin.
-  local v="${1:?the row names no version}" a tmp rc u
+  # or missing: the release's own build, checked against the project's checksums.
+  local a tmp rc u v; u="$(gh_release gitleaks/gitleaks)"; v="${PIN#v}"
   case "$ARCH" in aarch64|arm64) a=arm64 ;; *) a=x64 ;; esac
-  u="https://github.com/gitleaks/gitleaks/releases/download/$v"
-  tmp="$(mktemp -d)"; mkdir -p "$BIN"
-  fetch "$u/gitleaks_${v#v}_linux_$a.tar.gz" "$tmp/g.tar.gz" "$u/gitleaks_${v#v}_checksums.txt" \
-    && tar -xzf "$tmp/g.tar.gz" -C "$tmp" gitleaks && install -m 755 "$tmp/gitleaks" "$BIN/gitleaks"
+  tmp="$(mktemp -d)"
+  fetch "$u/gitleaks_${v}_linux_$a.tar.gz" "$tmp/g.tar.gz" "$u/gitleaks_${v}_checksums.txt" \
+    && tar -xzf "$tmp/g.tar.gz" -C "$tmp" gitleaks && install_bin "$tmp/gitleaks" gitleaks
   rc=$?; rm -rf "${tmp:?}"; return $rc
 }
-special_delta() {   # $1: the version, e.g. 0.22.0
-  # Debian 12 has no git-delta package: the release's own build on every Debian, so each machine has one version.
-  # Its project publishes no checksum file.
-  local v="${1:?the row names no version}" a d tmp rc
+special_delta() {
+  # Debian 12 has no git-delta package: the release's own build on every Debian. Its project publishes no checksums.
+  local a d tmp rc u; u="$(gh_release dandavison/delta)"
   case "$ARCH" in aarch64|arm64) a=aarch64 ;; *) a=x86_64 ;; esac
-  d="delta-$v-$a-unknown-linux-gnu"
-  tmp="$(mktemp -d)"; mkdir -p "$BIN"
-  fetch "https://github.com/dandavison/delta/releases/download/$v/$d.tar.gz" "$tmp/d.tar.gz" \
-    && tar -xzf "$tmp/d.tar.gz" -C "$tmp" && install -m 755 "$tmp/$d/delta" "$BIN/delta"
+  d="delta-$PIN-$a-unknown-linux-gnu"
+  tmp="$(mktemp -d)"
+  fetch "$u/$d.tar.gz" "$tmp/d.tar.gz" && tar -xzf "$tmp/d.tar.gz" -C "$tmp" && install_bin "$tmp/$d/delta" delta
   rc=$?; rm -rf "${tmp:?}"; return $rc
 }
-special_claude() {
-  curl -fsSL https://claude.ai/install.sh | bash
+special_tree_sitter() {
+  # nvim-treesitter wants 0.26.1 or later and "not npm"; apt's is older or missing. No checksums are published.
+  local a tmp rc u; u="$(gh_release tree-sitter/tree-sitter)"
+  case "$ARCH" in aarch64|arm64) a=arm64 ;; *) a=x64 ;; esac
+  tmp="$(mktemp -d)"
+  fetch "$u/tree-sitter-linux-$a.gz" "$tmp/t.gz" && gunzip -c "$tmp/t.gz" >"$tmp/tree-sitter" && install_bin "$tmp/tree-sitter" tree-sitter
+  rc=$?; rm -rf "${tmp:?}"; return $rc
+}
+special_stylua() {
+  # apt has no stylua. No checksums are published.
+  local a tmp rc u; u="$(gh_release JohnnyMorganz/StyLua)"
+  case "$ARCH" in aarch64|arm64) a=aarch64 ;; *) a=x86_64 ;; esac
+  tmp="$(mktemp -d)"
+  fetch "$u/stylua-linux-$a.zip" "$tmp/s.zip" && unzip -q -o "$tmp/s.zip" -d "$tmp" && install_bin "$tmp/stylua" stylua
+  rc=$?; rm -rf "${tmp:?}"; return $rc
+}
+special_zoxide() {
+  # Debian 12's zoxide is from 2020: the release's own build everywhere. No checksums are published.
+  local a tmp rc u; u="$(gh_release ajeetdsouza/zoxide)"
+  case "$ARCH" in aarch64|arm64) a=aarch64 ;; *) a=x86_64 ;; esac
+  tmp="$(mktemp -d)"
+  fetch "$u/zoxide-${PIN#v}-$a-unknown-linux-musl.tar.gz" "$tmp/z.tar.gz" && tar -xzf "$tmp/z.tar.gz" -C "$tmp" zoxide \
+    && install_bin "$tmp/zoxide" zoxide
+  rc=$?; rm -rf "${tmp:?}"; return $rc
+}
+special_atuin() {
+  # Only Debian 13 has an atuin package: the release's own build everywhere, checked against its .sha256.
+  local a f tmp rc u; u="$(gh_release atuinsh/atuin)"
+  case "$ARCH" in aarch64|arm64) a=aarch64 ;; *) a=x86_64 ;; esac
+  f="atuin-$a-unknown-linux-gnu.tar.gz"; tmp="$(mktemp -d)"
+  fetch "$u/$f" "$tmp/$f" "$u/$f.sha256" && tar -xzf "$tmp/$f" -C "$tmp" \
+    && install_bin "$(find "$tmp" -type f -name atuin | sed -n '1p')" atuin
+  rc=$?; rm -rf "${tmp:?}"; return $rc
+}
+special_yq() {
+  # Debian's own yq is another program, with other words: the release's binary. Its checksums file holds every
+  # hash of each file in one line, in the order checksums_hashes_order names: the SHA-256 is read from there.
+  local a tmp rc u n want got
+  u="$(gh_release mikefarah/yq)"
+  case "$ARCH" in aarch64|arm64) a=arm64 ;; *) a=amd64 ;; esac
+  tmp="$(mktemp -d)"
+  curl -fsSL -o "$tmp/yq" "$u/yq_linux_$a" && curl -fsSL -o "$tmp/order" "$u/checksums_hashes_order" && curl -fsSL -o "$tmp/sums" "$u/checksums"
+  rc=$?
+  if [ "$rc" = 0 ]; then
+    n="$(grep -n -x 'SHA-256' "$tmp/order" | cut -d: -f1)"
+    want="$(awk -v f="yq_linux_$a" -v n="$n" '$1==f {print $(n+1); exit}' "$tmp/sums")"; got="$(sha256 "$tmp/yq")"
+    if [ -n "$n" ] && [ -n "$want" ] && [ "$want" = "$got" ]; then install_bin "$tmp/yq" yq; rc=$?
+    else say "    the sha256 of yq_linux_$a is not the one its project publishes: refused"; rc=1; fi
+  fi
+  rm -rf "${tmp:?}"; return $rc
+}
+special_claude() {   # the pin: the version its installer installs (it checks its own download; then it updates itself)
+  curl -fsSL https://claude.ai/install.sh | bash -s "${PIN:?the row names no pin}"
 }
 special_kitty() {
-  # kitty's own installer: into ~/.local/kitty.app, no sudo; then its programs and its menu entry are linked.
-  curl -fsSL https://sw.kovidgoyal.net/kitty/installer.sh | sh /dev/stdin launch=n || return 1
+  # kitty's own build of the pinned release, into ~/.local/kitty.app (no sudo); then its programs and its menu entry.
+  # Its project signs its files with a key, and publishes no checksums.
+  local a tmp rc u; u="$(gh_release kovidgoyal/kitty)"
+  case "$ARCH" in aarch64|arm64) a=arm64 ;; *) a=x86_64 ;; esac
+  tmp="$(mktemp -d)"
+  fetch "$u/kitty-${PIN#v}-$a.txz" "$tmp/kitty.txz" || { rm -rf "${tmp:?}"; return 1; }
+  if [ -e "$HOME/.local/kitty.app" ]; then mv "$HOME/.local/kitty.app" "$HOME/.local/kitty.app.before-$(date +%Y%m%d-%H%M%S)"; fi
+  mkdir -p "$HOME/.local/kitty.app" && tar -xJf "$tmp/kitty.txz" -C "$HOME/.local/kitty.app"; rc=$?; rm -rf "${tmp:?}"
+  [ "$rc" = 0 ] || return 1
   mkdir -p "$BIN" "$HOME/.local/share/applications"
   ln -sf "$HOME/.local/kitty.app/bin/kitty" "$HOME/.local/kitty.app/bin/kitten" "$BIN/"
   cp "$HOME/.local/kitty.app/share/applications/kitty.desktop" "$HOME/.local/share/applications/"
   sed -i "s|Icon=kitty|Icon=$HOME/.local/kitty.app/share/icons/hicolor/256x256/apps/kitty.png|g; s|Exec=kitty|Exec=$HOME/.local/kitty.app/bin/kitty|g" "$HOME/.local/share/applications/kitty.desktop"
 }
 special_neovim() {
-  # The editor's own build (apt's is older than this configuration needs), under ~/.local/opt, no sudo.
-  local a tmp
+  # The editor's own build of the pinned release (apt's is older than this configuration needs), under ~/.local/opt.
+  # Its project publishes no checksum file.
+  local a tmp rc u; u="$(gh_release neovim/neovim)"
   case "$ARCH" in aarch64|arm64) a=arm64 ;; *) a=x86_64 ;; esac
   tmp="$(mktemp -d)"; mkdir -p "$HOME/.local/opt" "$BIN"
-  curl -fsSL "https://github.com/neovim/neovim/releases/latest/download/nvim-linux-$a.tar.gz" | tar -xz -C "$tmp" || { rm -rf "${tmp:?}"; return 1; }
+  fetch "$u/nvim-linux-$a.tar.gz" "$tmp/n.tar.gz" && tar -xzf "$tmp/n.tar.gz" -C "$tmp" || { rm -rf "${tmp:?}"; return 1; }
   if [ -e "$HOME/.local/opt/nvim" ]; then mv "$HOME/.local/opt/nvim" "$HOME/.local/opt/nvim.before-$(date +%Y%m%d-%H%M%S)"; fi
   mv "$tmp/nvim-linux-$a" "$HOME/.local/opt/nvim" && ln -sf "$HOME/.local/opt/nvim/bin/nvim" "$BIN/nvim"
-  local rc=$?; rm -rf "${tmp:?}"; return $rc
+  rc=$?; rm -rf "${tmp:?}"; return $rc
 }
 special_nerd_font() {
-  local d="$HOME/.local/share/fonts/FiraCodeNerdFont" tmp
+  local d="$HOME/.local/share/fonts/FiraCodeNerdFont" tmp rc u; u="$(gh_release ryanoasis/nerd-fonts)"
   tmp="$(mktemp -d)"; mkdir -p "$d"
-  curl -fsSL -o "$tmp/FiraCode.zip" https://github.com/ryanoasis/nerd-fonts/releases/latest/download/FiraCode.zip && unzip -q -o "$tmp/FiraCode.zip" '*.ttf' -d "$d"
-  local rc=$?; rm -rf "${tmp:?}"; if have fc-cache; then fc-cache -f "$d" >/dev/null 2>&1 || true; fi; return $rc
+  fetch "$u/FiraCode.zip" "$tmp/FiraCode.zip" "$u/SHA-256.txt" && unzip -q -o "$tmp/FiraCode.zip" '*.ttf' -d "$d"
+  rc=$?; rm -rf "${tmp:?}"; if have fc-cache; then fc-cache -f "$d" >/dev/null 2>&1 || true; fi; return $rc
+}
+# install_psmodule <module>[@<minimum version>]: a PowerShell module for this user, from the PowerShell Gallery,
+# through pwsh 7.4 or later's own PSResourceGet; -TrustRepository trusts the Gallery for this one install.
+install_psmodule() {
+  local m="${1%%@*}" v=""
+  case "$1" in *@*) v="${1#*@}" ;; esac
+  have pwsh || { say "    pwsh is not there yet: the powershell row must succeed first"; return 1; }
+  if [ -n "$v" ]; then pwsh -NoProfile -Command "Install-PSResource -Name '$m' -Version '[$v,)' -Scope CurrentUser -TrustRepository"
+  else pwsh -NoProfile -Command "Install-PSResource -Name '$m' -Scope CurrentUser -TrustRepository"; fi
 }
 
 install_row() {   # $1: the debian field
@@ -261,6 +360,7 @@ install_row() {   # $1: the debian field
     apt)     # shellcheck disable=SC2086
              apt_install ${arg//,/ } ;;
     npm)     load_node; have npm || { say "    npm is not there yet: node's row must succeed first"; return 1; }; npm install -g "$arg" ;;
+    psmodule) install_psmodule "$arg" ;;
     special) fn="special_${arg%%:*}"
              if declare -F "$fn" >/dev/null; then
                if [ "$arg" != "${arg#*:}" ]; then "$fn" "${arg#*:}"; else "$fn"; fi
@@ -271,9 +371,11 @@ install_row() {   # $1: the debian field
 
 load_node
 missing=0; installed=0; failed=0; there=0; skipped=0
-while IFS=$'\t' read -r name group check _mac how need why extra; do
+PIN=""
+while IFS=$'\t' read -r name group check _mac how _win PIN need why extra; do
   case "$name" in ''|\#*) continue ;; esac
-  if [ -z "${why:-}" ] || [ -n "${extra:-}" ]; then say "BAD ROW (7 fields wanted): $name"; failed=$((failed+1)); continue; fi
+  if [ -z "${why:-}" ] || [ -n "${extra:-}" ]; then say "BAD ROW (9 fields wanted): $name"; failed=$((failed+1)); continue; fi
+  if [ "$PIN" = - ]; then PIN=""; fi
   if [ -n "$ONLY" ] && [ "${ONLY#*,"$group",}" = "$ONLY" ]; then continue; fi
   if [ "$how" = - ]; then continue; fi                        # not for Debian
   if present "$check"; then
