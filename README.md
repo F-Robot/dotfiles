@@ -348,7 +348,7 @@ the old setup until they are closed); restart every AI agent that is running.
 
 ```
 ~/.dotfiles/test/run.sh                            bash, on every system: made-up home folders, nothing real touched
-pwsh -NoProfile -File test/powershell/run.ps1      PowerShell (Pester 5); run.sh calls it where pwsh is installed
+pwsh -NoProfile -File test/powershell/run.ps1      PowerShell (Pester 5.7.1 or later); run.sh calls it where both are
 ```
 
 `test/run.sh` reads one case file per part of the repository from `test/cases/`, each declaring how many checks it
