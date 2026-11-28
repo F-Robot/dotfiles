@@ -11,3 +11,12 @@ use_12hr = true
 format = '[\[$time\]]($style) '
 time_format = '%I:%M'
 utc_time_offset = 'local'
+
+# git's state with counts: ahead, behind, staged, modified, untracked
+[git_status]
+ahead = '⇡${count}'
+behind = '⇣${count}'
+diverged = '⇕⇡${ahead_count}⇣${behind_count}'
+staged = '+${count}'
+modified = '!${count}'
+untracked = '?${count}'
