@@ -20,6 +20,10 @@ BeforeAll {
   Gc        = [string](Get-Command -Name gc -ErrorAction Ignore).CommandType
   Mkcd      = [bool](Get-Command -Name mkcd -CommandType Function -ErrorAction Ignore)
   Up        = [bool](Get-Command -Name '..' -CommandType Function -ErrorAction Ignore)
+  ManPager  = $env:MANPAGER
+  Less      = $env:LESS
+  RgConfig  = $env:RIPGREP_CONFIG_PATH
+  Rg        = [bool](Get-Command -Name rg -CommandType Function -ErrorAction Ignore)
 }
 '@
 
@@ -99,6 +103,28 @@ Describe 'the profile' {
     $r.Result.Gc | Should -Be 'Function'   # git commit -m, as in the POSIX shells
     $r.Result.Mkcd | Should -BeTrue
     $r.Result.Up | Should -BeTrue
+  }
+
+  It "a program's session loses a person's exports it inherited (an agent started from a person's terminal); a person's has them" {
+    $agent = Invoke-Child -Environment @{ CLAUDECODE = '1'; MANPAGER = 'inherited'; LESS = 'inherited'; RIPGREP_CONFIG_PATH = 'inherited' }
+    $agent.Result.ManPager | Should -BeNullOrEmpty
+    $agent.Result.Less | Should -BeNullOrEmpty
+    $agent.Result.RgConfig | Should -BeNullOrEmpty
+    $person = Invoke-Child -Environment @{ DOTFILES_PERSON = '1' }
+    $person.Result.ManPager | Should -Be 'nvim +Man!'
+    $person.Result.Less | Should -Match 'ignore-case'
+  }
+
+  It "ripgrep's file is never exported: a person's rg is a function that gives it for one call, where the file exists" {
+    $h = Join-Path ([System.IO.Path]::GetTempPath()) ('dotfiles-pester-rg-' + [guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Path ([System.IO.Path]::Combine($h, 'ripgrep')) -Force | Out-Null
+    Set-Content -LiteralPath ([System.IO.Path]::Combine($h, 'ripgrep', 'config')) -Value '--smart-case'
+    try {
+      $r = Invoke-Child -Environment @{ DOTFILES_PERSON = '1'; XDG_CONFIG_HOME = $h }
+      $r.Result.Rg | Should -BeTrue
+      $r.Result.RgConfig | Should -BeNullOrEmpty
+      (Invoke-Child -Environment @{ CLAUDECODE = '1'; XDG_CONFIG_HOME = $h }).Result.Rg | Should -BeFalse
+    } finally { Remove-Item -LiteralPath $h -Recurse -Force -ErrorAction Ignore }
   }
 
   It 'DOTFILES_PERSON=0 makes a shell a program''s, even with no agent''s mark' {

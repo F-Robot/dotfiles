@@ -35,9 +35,9 @@ BeforeAll {
   # Invoke-Node: a new pwsh starts in $Folder, reads the profile, runs $Then, and prints the PATH's node folders
   # (in order) and NVM_BIN as JSON. Its other output is returned too.
   function Invoke-Node {
-    param([string]$Folder, [switch]$Person, [string]$Then = '')
-    $set = @{ HOME = $H; USERPROFILE = $H; NVM_DIR = $Nvm; XDG_CONFIG_HOME = (Join-Path $H '.config')
-      XDG_DATA_HOME = (Join-Path $H 'data'); XDG_CACHE_HOME = (Join-Path $H 'cache'); XDG_STATE_HOME = (Join-Path $H 'state')
+    param([string]$Folder, [switch]$Person, [string]$Then = '', [string]$NvmDir = $Nvm, [string]$Cache = (Join-Path $H 'cache'))
+    $set = @{ HOME = $H; USERPROFILE = $H; NVM_DIR = $NvmDir; XDG_CONFIG_HOME = (Join-Path $H '.config')
+      XDG_DATA_HOME = (Join-Path $H 'data'); XDG_CACHE_HOME = $Cache; XDG_STATE_HOME = (Join-Path $H 'state')
       DOTFILES_PERSON = $(if ($Person) { '1' } else { $null }); CLAUDECODE = $(if ($Person) { $null } else { '1' })
       PATH = '/usr/bin:/bin:/usr/sbin:/sbin' }
     $saved = @{}
@@ -56,8 +56,10 @@ BeforeAll {
 AfterAll { Remove-Item -LiteralPath $T -Recurse -Force -ErrorAction Ignore }
 
 Describe 'a .nvmrc chooses the node (macOS and Linux)' -Skip:($IsWindows) {
-  It 'with no .nvmrc above the folder: the default (alias/default 26), once on the PATH' {
-    $r = Invoke-Node (Join-Path $P 'other')
+  It 'with no .nvmrc above the folder: the default (alias/default 26), once on the PATH, and kept in the cache' {
+    $cache = Join-Path $T 'cache-a'
+    $r = Invoke-Node (Join-Path $P 'other') -Cache $cache
+    Get-Content -LiteralPath ([System.IO.Path]::Combine($cache, 'dotfiles', 'nvm-default-bin')) | Should -Be (Bin 'v26.0.0')
     $r.Result.Nodes | Should -Be @(Bin 'v26.0.0')
     $r.Result.NvmBin | Should -Be (Bin 'v26.0.0')
   }
@@ -93,7 +95,28 @@ Describe 'a .nvmrc chooses the node (macOS and Linux)' -Skip:($IsWindows) {
   It "a version that is not installed: a person's shell says so in one line" {
     $r = Invoke-Node (Join-Path $P 'old') -Person
     $r.Result.Nodes | Should -Be @(Bin 'v26.0.0')
-    $r.Other | Should -Match 'node 22 .*\.nvmrc.* is not installed'
+    $r.Other | Should -Match ('dotfiles: node v22 \(' + [regex]::Escape((Join-Path $P 'old/.nvmrc')) + '\) is not installed: nvm install v22')
+  }
+
+  It 'a cache newer than nvm''s aliases and versions is taken as it is; an older one is made again' {
+    $cache = Join-Path $T 'cache-b'
+    $file = [System.IO.Path]::Combine($cache, 'dotfiles', 'nvm-default-bin')
+    New-Item -ItemType Directory -Path (Split-Path -Parent $file) -Force | Out-Null
+    Set-Content -LiteralPath $file -Value (Bin 'v24.1.0')
+    (Get-Item -LiteralPath $file).LastWriteTime = (Get-Date).AddHours(1)
+    (Invoke-Node (Join-Path $P 'other') -Cache $cache).Result.Nodes | Should -Be @(Bin 'v24.1.0')
+    (Get-Item -LiteralPath $file).LastWriteTime = (Get-Date).AddYears(-1)
+    (Invoke-Node (Join-Path $P 'other') -Cache $cache).Result.Nodes | Should -Be @(Bin 'v26.0.0')
+    Get-Content -LiteralPath $file | Should -Be (Bin 'v26.0.0')
+  }
+
+  It 'a default naming a version that is not installed puts NO node on the PATH (never the newest instead)' {
+    $other = Join-Path $T 'nvm-other'
+    New-Item -ItemType Directory -Path ([System.IO.Path]::Combine($other, 'versions', 'node', 'v20.0.0', 'bin')), ([System.IO.Path]::Combine($other, 'alias')) -Force | Out-Null
+    Set-Content -LiteralPath ([System.IO.Path]::Combine($other, 'versions', 'node', 'v20.0.0', 'bin', 'node')) -Value '#!/bin/sh'
+    Set-Content -LiteralPath ([System.IO.Path]::Combine($other, 'alias', 'default')) -Value '18'
+    $r = Invoke-Node (Join-Path $P 'other') -NvmDir $other -Cache (Join-Path $T 'cache-c')
+    $r.Result.Nodes | Should -BeNullOrEmpty
   }
 
   It "in a person's shell, each change of folder chooses again, and the PATH never holds two node folders" {

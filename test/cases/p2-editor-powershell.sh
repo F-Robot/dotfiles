@@ -53,17 +53,22 @@ p2_ps_names() {        # every name PowerShell defines (the alias table, the fun
     grep -v '^#' "$p2_exc" | cut -f1; } 2>/dev/null | LC_ALL=C sort -u
 }
 p2_missing="$(LC_ALL=C comm -23 <(p2_posix_names) <(p2_ps_names) | tr '\n' ' ')"
-p2_exports_missing="$(LC_ALL=C comm -23 \
-  <(sed -n -E 's/^[[:space:]]*export[[:space:]]+([A-Za-z_][A-Za-z0-9_]*).*/\1/p' "$REPO/shell/shared/env.sh" | LC_ALL=C sort -u) \
-  <({ sed -n -E 's/.*\$env:([A-Za-z_][A-Za-z0-9_]*)[[:space:]]*=.*/\1/p' "$p2_ps/env.ps1"; grep -v '^#' "$p2_exc" | cut -f1; } 2>/dev/null | LC_ALL=C sort -u) | tr '\n' ' ')"
+p2_exports_of() { sed -n -E 's/^[[:space:]]*export[[:space:]]+([A-Za-z_][A-Za-z0-9_]*).*/\1/p' "$@" 2>/dev/null | LC_ALL=C sort -u; }
+p2_sets_of() { { sed -n -E 's/.*\$env:([A-Za-z_][A-Za-z0-9_]*)[[:space:]]*=.*/\1/p' "$@"; grep -v '^#' "$p2_exc" | cut -f1; } 2>/dev/null | LC_ALL=C sort -u; }
+if [ -f "$REPO/shell/shared/env-person.sh" ]; then   # every shell's exports in env.ps1; a person's in env-person.ps1
+  p2_exports_missing="$(LC_ALL=C comm -23 <(p2_exports_of "$REPO/shell/shared/env.sh") <(p2_sets_of "$p2_ps/env.ps1") | tr '\n' ' ')$(LC_ALL=C comm -23 <(p2_exports_of "$REPO/shell/shared/env-person.sh") <(p2_sets_of "$p2_ps/env-person.ps1") | tr '\n' ' ')"
+else                                                 # before the POSIX split is merged: env.sh's in either file
+  p2_exports_missing="$(LC_ALL=C comm -23 <(p2_exports_of "$REPO/shell/shared/env.sh") <(p2_sets_of "$p2_ps/env.ps1" "$p2_ps/env-person.ps1") | tr '\n' ' ')"
+fi
 p2_marks_ps="$(grep -F "'CLAUDECODE'" "$p2_ps/profile.ps1" 2>/dev/null | grep -oE "'[A-Z_]+'" | tr -d "'" | LC_ALL=C sort -u | tr '\n' ' ')"
-if [ -f "$REPO/shell/shared/person.sh" ]; then
-  p2_marks_posix="$(grep -F 'CLAUDECODE' "$REPO/shell/shared/person.sh" | grep -oE '\$\{[A-Z_]+:-\}' | sed -E 's/\$\{([A-Z_]+):-\}/\1/' | LC_ALL=C sort -u | tr '\n' ' ')"
+p2_marks_file="$REPO/shell/shared/agent.sh"; [ -f "$p2_marks_file" ] || p2_marks_file="$REPO/shell/shared/person.sh"
+if [ -f "$p2_marks_file" ]; then
+  p2_marks_posix="$(grep -F 'CLAUDECODE' "$p2_marks_file" | grep -oE '\$\{[A-Z_]+:-\}' | sed -E 's/\$\{([A-Z_]+):-\}/\1/' | LC_ALL=C sort -u | tr '\n' ' ')"
 else
   p2_marks_posix="$p2_marks_ps"   # before the POSIX guard is merged: PowerShell's own list must name at least the one below
 fi
 p2_mark="# made by the dotfiles' install/link: edit the repository, not this file"
-CASE_EXPECT=$((CASE_EXPECT + 11))
+CASE_EXPECT=$((CASE_EXPECT + 12))
 
 expect "PowerShell: the root file reads env and path for every shell, then aliases, functions, keys and tools for a person only, and local.ps1 last" \
   'p2_profile_order'
@@ -71,8 +76,8 @@ expect "PowerShell: its person guard names the same agents' marks as the POSIX s
   '[ -n "$p2_marks_ps" ] && [ "$p2_marks_ps" = "$p2_marks_posix" ] && case " $p2_marks_ps" in *" CLAUDECODE "*) true ;; *) false ;; esac && has "switch \(\\\$env:DOTFILES_PERSON\)" "$p2_ps/profile.ps1" && has "Remove-Item -Path Env:DOTFILES_PERSON" "$p2_ps/profile.ps1"'
 expect "PowerShell: every alias and function name of the POSIX shells is in PowerShell, or in the exceptions list${p2_missing:+ (missing: $p2_missing)}" \
   '[ -z "$p2_missing" ] && [ -n "$(p2_posix_names)" ] && [ -f "$p2_ps/aliases.ps1" ] && [ -f "$p2_ps/functions.ps1" ]'
-expect "PowerShell: every export of env.sh is set by env.ps1, or in the exceptions list${p2_exports_missing:+ (missing: $p2_exports_missing)}" \
-  '[ -z "$p2_exports_missing" ] && [ -f "$p2_ps/env.ps1" ]'
+expect "PowerShell: every export of env.sh is set by env.ps1, and every one of env-person.sh by env-person.ps1, or in the exceptions list${p2_exports_missing:+ (missing: $p2_exports_missing)}" \
+  '[ -z "$(echo $p2_exports_missing)" ] && [ -f "$p2_ps/env.ps1" ] && [ -f "$p2_ps/env-person.ps1" ]'
 expect "PowerShell: each line of the exceptions list is a name, a tab and its reason" \
   '[ -s "$p2_exc" ] && ! grep -v "^#" "$p2_exc" | grep -qvE "^[^[:space:]]+	[^[:space:]].{9,}$"'
 expect "PowerShell: every PowerShell file is plain ASCII (Windows PowerShell 5.1 reads a file without a byte order mark as ANSI)" \
@@ -88,6 +93,8 @@ expect "PowerShell: ctrl-r has ONE owner: atuin's start code loads first, and PS
   '[ -n "$p2_atuin" ] && [ -n "$p2_psfzf" ] && [ "$p2_atuin" -lt "$p2_psfzf" ] && has "if \(\\\$dotfilesAtuin\) \{ Set-PsFzfOption -PSReadlineChordProvider .Ctrl\+t. \}" "$p2_ps/tools.ps1"'
 expect "PowerShell: a .nvmrc chooses the node at every start, and again on each change of folder in a person's shell only (the Pester tests run it)" \
   'has "^function global:Update-DotfilesNode" "$p2_ps/path.ps1" && has "^[[:space:]]*Update-DotfilesNode$" "$p2_ps/path.ps1" && has "LocationChangedAction" "$p2_ps/path.ps1" && awk "/^[[:space:]]*if \\(\\\$DOTFILES_IS_PERSON\\) \\{/{p=1} p&&/LocationChangedAction/{f=1} END{exit !f}" "$p2_ps/path.ps1" && [ -f "$REPO/test/powershell/node.Tests.ps1" ]'
+expect "PowerShell: a program's session loses a person's exports (env-person.ps1's names, read for a person only); RIPGREP_CONFIG_PATH is set nowhere but in a person's rg, for that one call" \
+  'has "env-person\.ps1" "$p2_ps/profile.ps1" && has "Remove-Item -LiteralPath \"Env:" "$p2_ps/profile.ps1" && ! grep -q "^[[:space:]]*\\\$env:RIPGREP_CONFIG_PATH[[:space:]]*=" "$p2_ps/env.ps1" "$p2_ps/env-person.ps1" 2>/dev/null && has "^[[:space:]]*function global:rg" "$p2_ps/functions.ps1" && ! has "MANPAGER|FZF_DEFAULT_OPTS|^\\\$env:LESS " "$p2_ps/env.ps1"'
 p2_pester="PowerShell: the Pester tests of test/powershell pass"
 if ! command -v pwsh >/dev/null 2>&1; then
   p2_pester="$p2_pester (SKIPPED: pwsh is not installed here)"; p2_pester_run=skip
