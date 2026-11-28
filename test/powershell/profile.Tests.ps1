@@ -64,6 +64,7 @@ BeforeAll {
       Result = ($out | Select-Object -Last 1 | ConvertFrom-Json)
       Errors = $errText.Trim()
       Code   = $code
+      Out    = (@($out | Select-Object -SkipLast 1) -join "`n")
     }
   }
 }
@@ -200,6 +201,39 @@ Describe 'the profile' {
     } finally {
       Remove-Item -LiteralPath $local -Force -ErrorAction Ignore
     }
+  }
+
+  It "a program's session puts back a function of the profile's that local.ps1 changes and one it removes; a person's keeps local.ps1's" {
+    $local = Join-Path $Repo 'local.ps1'
+    if (Test-Path -LiteralPath $local) { Set-ItResult -Skipped -Because "this machine's own local.ps1 is here: not touched by the test"; return }
+    $probe = @'
+[pscustomobject]@{
+  AddPath = [string](Get-Command -Name Add-DotfilesPath -CommandType Function -ErrorAction Ignore).Definition
+  HasInit = [bool](Get-Command -Name Get-DotfilesInit -CommandType Function -ErrorAction Ignore)
+} | ConvertTo-Json -Compress
+'@
+    try {
+      Set-Content -LiteralPath $local -Value @("function global:Add-DotfilesPath { 'changed by local' }", 'Remove-Item -Path Function:Get-DotfilesInit')
+      $agent = Invoke-Child -Environment @{ CLAUDECODE = '1' } -Probe $probe
+      $agent.Errors | Should -BeNullOrEmpty
+      $agent.Result.AddPath | Should -Match 'PathSeparator'          # the profile's own definition, back
+      $agent.Result.HasInit | Should -BeTrue
+      $person = Invoke-Child -Environment @{ DOTFILES_PERSON = '1' } -Probe $probe
+      $person.Result.AddPath | Should -Match 'changed by local'
+      $person.Result.HasInit | Should -BeFalse
+    } finally { Remove-Item -LiteralPath $local -Force -ErrorAction Ignore }
+  }
+
+  It "an item local.ps1 makes that cannot be taken away gives a program's session one warning naming it, never an error" {
+    $local = Join-Path $Repo 'local.ps1'
+    if (Test-Path -LiteralPath $local) { Set-ItResult -Skipped -Because "this machine's own local.ps1 is here: not touched by the test"; return }
+    try {
+      Set-Content -LiteralPath $local -Value "New-Item -Path Function: -Name local-const -Value { 'c' } -Options Constant | Out-Null"
+      $agent = Invoke-Child -Environment @{ CLAUDECODE = '1' }
+      $agent.Errors | Should -BeNullOrEmpty
+      $agent.Out | Should -Match 'local-const'
+      $agent.Code | Should -Be 0
+    } finally { Remove-Item -LiteralPath $local -Force -ErrorAction Ignore }
   }
 
   It 'reads the untracked local.ps1 last, and git does not see it' {
