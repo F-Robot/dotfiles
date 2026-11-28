@@ -25,6 +25,23 @@ _dots_path_out() {
   unset _po
 }
 
+# _dots_path_out_nodes: take every node folder of nvm's ($NVM_DIR/versions/node/*/bin) out of the PATH: the one
+# `nvm install` or `nvm use` put there, a parent shell's, an older one of ours. Folders that are not nvm's stay.
+_dots_path_out_nodes() {
+  _pn_rest="$PATH:"
+  _pn_new=
+  while [ -n "$_pn_rest" ]; do
+    _pn_dir="${_pn_rest%%:*}"
+    _pn_rest="${_pn_rest#*:}"
+    case "$_pn_dir" in
+      '' | "$NVM_DIR"/versions/node/*/bin) ;;
+      *) _pn_new="${_pn_new:+$_pn_new:}$_pn_dir" ;;
+    esac
+  done
+  PATH="$_pn_new"
+  unset _pn_rest _pn_new _pn_dir
+}
+
 # _dots_node_resolve <version>: the bin folder of the newest INSTALLED node that matches, or nothing.
 _dots_node_resolve() {
   [ -n "${ZSH_VERSION:-}" ] && setopt localoptions nullglob
@@ -102,11 +119,12 @@ _dots_node_follow() {
     fi
   fi
   if [ "$_nf_bin" != "${_DOTS_NODE_BIN:-}" ]; then
-    [ -n "${_DOTS_NODE_BIN:-}" ] && _dots_path_out "$_DOTS_NODE_BIN"
     if [ -n "$_nf_bin" ]; then
-      _dots_path_out "$_nf_bin"
+      _dots_path_out_nodes                # every node folder of nvm's out first: exactly one stands
       PATH="$_nf_bin${PATH:+:$PATH}"
       export NVM_BIN="$_nf_bin"
+    elif [ -n "${_DOTS_NODE_BIN:-}" ]; then
+      _dots_path_out "$_DOTS_NODE_BIN"
     fi
     export PATH
     _DOTS_NODE_BIN="$_nf_bin"
