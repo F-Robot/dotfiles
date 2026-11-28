@@ -16,7 +16,7 @@ if [ "$(type -t expect 2>/dev/null)" != function ]; then          # run alone: t
   _shells_alone=1
 fi
 
-CASE_EXPECT=50
+CASE_EXPECT=58
 
 # ---- the made-up home and its tools ----
 SH="$T/home-shells"; SB="$SH/fakebin"
@@ -56,11 +56,12 @@ chmod +x "$SB"/*
 FP="$SB:$BARE"
 cd "$SH" || exit 1
 
-# A person (the override the tests use), an agent (no terminal, no override), bash and zsh alike.
-p_zsh() { env -i HOME="$SH" TERM=xterm-256color PATH="$FP" ZDOTDIR="$SH/zdot" DOTFILES_PERSON=1 zsh -i -c "$1"; }
-a_zsh() { env -i HOME="$SH" TERM=xterm-256color PATH="$FP" ZDOTDIR="$SH/zdot" zsh -i -c "$1"; }
-p_bash() { env -i HOME="$SH" TERM=xterm-256color PATH="$FP" DOTFILES_PERSON=1 /bin/bash --rcfile "$REPO/shell/bash/bashrc" -i -c "$1"; }
-a_bash() { env -i HOME="$SH" TERM=xterm-256color PATH="$FP" /bin/bash --rcfile "$REPO/shell/bash/bashrc" -i -c "$1"; }
+# A person (the override the tests use), an agent (no terminal, no override), bash and zsh alike. DOTFILES_NO_BREW
+# keeps this machine's Homebrew out of the made-up home, so the made-up tools are the ones found.
+p_zsh() { env -i HOME="$SH" TERM=xterm-256color PATH="$FP" DOTFILES_NO_BREW=1 ZDOTDIR="$SH/zdot" DOTFILES_PERSON=1 zsh -i -c "$1"; }
+a_zsh() { env -i HOME="$SH" TERM=xterm-256color PATH="$FP" DOTFILES_NO_BREW=1 ZDOTDIR="$SH/zdot" zsh -i -c "$1"; }
+p_bash() { env -i HOME="$SH" TERM=xterm-256color PATH="$FP" DOTFILES_NO_BREW=1 DOTFILES_PERSON=1 /bin/bash --rcfile "$REPO/shell/bash/bashrc" -i -c "$1"; }
+a_bash() { env -i HOME="$SH" TERM=xterm-256color PATH="$FP" DOTFILES_NO_BREW=1 /bin/bash --rcfile "$REPO/shell/bash/bashrc" -i -c "$1"; }
 # in_tty <command...>: the command with a terminal on both ends (macOS's script and Linux's take other words).
 # script echoes the end of its empty input as "^D" and ends lines with a carriage return: both taken out.
 in_tty() {
@@ -190,6 +191,44 @@ if [ -n "$NB" ]; then
 else
   pass "shift+tab: a bash 5 binds Tab to menu-complete and shift+tab to menu-complete-backward (SKIPPED: no bash 5 here)"
 fi
+
+# ---- C: a tool's cached start code follows the tool: moved, or replaced, whatever the file's date ----
+# The made-up zoxide's start code names the file that made it, as starship's real one does (its init holds its own
+# absolute path): a cache made by an old copy then runs a program that is no longer there.
+cat >"$T/zoxide-fake" <<'EOF'
+#!/bin/sh
+echo "$*" >>"$HOME/zoxide-runs"
+echo "_DOTS_Z='$0'"
+EOF
+z_from() { p_zsh 'print -r -- "$_DOTS_Z"' 2>/dev/null; p_bash 'printf "%s\n" "$_DOTS_Z"' 2>/dev/null; }
+z_runs() { grep -c . "$SH/zoxide-runs" 2>/dev/null || true; }
+rm -f "$SH/zoxide-runs" "$SH/.cache/dotfiles/zoxide."*
+cp "$T/zoxide-fake" "$SB/zoxide"; chmod +x "$SB/zoxide"
+z1="$(z_from | sort -u)"; zr1="$(z_runs)"; z_from >/dev/null; zr2="$(z_runs)"
+expect "C: an unchanged tool keeps its cache: its start code runs once per shell, then never again" '[ "$z1" = "$SB/zoxide" ] && [ "$zr1" = 2 ] && [ "$zr2" = 2 ]'
+mkdir -p "$SH/.local/bin"; cp "$T/zoxide-fake" "$SH/.local/bin/zoxide"; chmod +x "$SH/.local/bin/zoxide"; touch -t 202001010000 "$SH/.local/bin/zoxide"
+z2="$(z_from | sort -u)"
+expect "C: the tool found in another folder now, with an OLDER date than the cache: the cache is made again from it" '[ "$z2" = "$SH/.local/bin/zoxide" ]'
+mv "$SH/.local/bin/zoxide" "$SH/.cargo/bin/zoxide"
+z3="$(z_from | sort -u)"
+expect "C: the same file moved with mv (its size and date kept): the cache is made again from its new place" '[ "$z3" = "$SH/.cargo/bin/zoxide" ]'
+zr3="$(z_runs)"; { cat "$T/zoxide-fake"; echo '# a newer release'; } >"$SH/.cargo/bin/zoxide"; touch -t 201901010000 "$SH/.cargo/bin/zoxide"
+z_from >/dev/null; zr4="$(z_runs)"
+expect "C: the file replaced in place by one with an OLDER date (a Homebrew bottle keeps its build's date): made again" '[ "$zr4" = $((zr3 + 2)) ]'
+rm -f "$SB/zoxide" "$SH/.cargo/bin/zoxide" "$SH/zoxide-runs" "$SH/.cache/dotfiles/zoxide."*
+
+# ---- G: key bindings only where there is a line editor (fzf's and atuin's start code needs one) ----
+# zsh -i -c with no terminal has no line editor: fzf's start code then prints "can't change option: zle", and in
+# bash its `bind` lines print the terminal's meta-key escape. A person at a terminal has one.
+printf '#!/bin/sh\necho "_DOTS_FZF=1"\n' >"$SB/fzf"; printf '#!/bin/sh\necho "_DOTS_ATUIN=1"\n' >"$SB/atuin"; chmod +x "$SB/fzf" "$SB/atuin"
+rm -f "$SH/.cache/dotfiles/fzf."* "$SH/.cache/dotfiles/atuin."*
+g_tty_zsh() { in_tty env -i HOME="$SH" TERM=xterm PATH="$FP" ZDOTDIR="$SH/zdot" DOTFILES_PERSON=1 DOTFILES_NO_BREW=1 zsh -i -c "$1" 2>/dev/null | sed 's/\x1b\[[?0-9;]*[a-zA-Z]//g' | tail -1 | tr -d '[:space:]'; }
+g_tty_bash() { in_tty env -i HOME="$SH" TERM=xterm PATH="$FP" DOTFILES_PERSON=1 DOTFILES_NO_BREW=1 /bin/bash --rcfile "$REPO/shell/bash/bashrc" -i -c "$1" 2>/dev/null | sed 's/\x1b\[[?0-9;]*[a-zA-Z]//g' | tail -1 | tr -d '[:space:]'; }
+expect "G: a person's zsh with no line editor (zsh -i -c, no terminal) reads neither fzf's nor atuin's key bindings" '[ -z "$(p_zsh "print -r -- \$_DOTS_FZF\$_DOTS_ATUIN" 2>/dev/null)" ]'
+expect "G: a person's zsh at a terminal reads both" '[ "$(g_tty_zsh "print -r -- \$_DOTS_FZF\$_DOTS_ATUIN")" = 11 ]'
+expect "G: a person's bash with no terminal does not read fzf's key bindings; at a terminal it does" '[ -z "$(p_bash "printf %s \"\$_DOTS_FZF\"" 2>/dev/null)" ] && [ "$(g_tty_bash "printf %s \$_DOTS_FZF")" = 1 ]'
+expect "G: with fzf installed, a person's zsh and bash with no terminal start with nothing on stderr or stdout" '[ -z "$(p_zsh "true" 2>&1)" ] && [ -z "$(p_bash "true" 2>&1 | grep -v "no job control")" ]'
+rm -f "$SB/fzf" "$SB/atuin" "$SH/.cache/dotfiles/fzf."* "$SH/.cache/dotfiles/atuin."*
 
 # ---- every shell file of this case parses in both shells ----
 expect "the shells' files parse (bash 3.2 for the shared ones, zsh for all)" '( for f in "$REPO"/shell/shared/*.sh "$REPO"/shell/bash/*.sh "$REPO/shell/bash/bashrc"; do /bin/bash -n "$f" || exit 1; done; for f in "$REPO"/shell/shared/*.sh "$REPO"/shell/zsh/*.zsh "$REPO/shell/zsh/zshrc"; do zsh -n "$f" || exit 1; done )'
