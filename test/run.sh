@@ -179,6 +179,8 @@ expect "no terminal session file and no session id in the repository" '[ -z "$(f
 
 # ---- 7. the session launcher, with a fake kitty and a fake CLI ----
 F="$T/fake"; mkdir -p "$F" "$T/project/docs" "$T/other"
+# the windows' sockets: a SHORT private folder (a socket's path must fit 104 bytes on macOS; $T can be longer)
+TR="$(mktemp -d /tmp/team-test.XXXXXX)"
 cat >"$F/kitty" <<EOF
 #!/bin/sh
 echo "kitty \$*" >>"$F/log"
@@ -202,7 +204,7 @@ case "\$cmd" in
 esac
 EOF
 chmod +x "$F/kitty" "$F/kitten"
-team_in() { local hh="$1"; shift; env -i HOME="$hh" PATH="$BARE" TEAM_KITTY="$F/kitty" TEAM_KITTEN="$F/kitten" zsh "$REPO/bin/team" "$@"; }
+team_in() { local hh="$1"; shift; env -i HOME="$hh" PATH="$BARE" XDG_RUNTIME_DIR="$TR/run" TEAM_KITTY="$F/kitty" TEAM_KITTEN="$F/kitten" zsh "$REPO/bin/team" "$@"; }
 team() { team_in "$H" "$@"; }
 S="$H/.local/state/team"
 SLUG="$(printf '%s' "$T/project" | sed 's/[^A-Za-z0-9]/-/g')"     # how the program names a folder's own project
@@ -283,5 +285,6 @@ for case_file in "$REPO"/test/cases/*.sh; do
 done
 
 echo "RESULT: $ok TEST OK, $bad TEST FAIL (expected $EXPECT checks)"
+rm -rf "${TR:?}"
 if [ "$KEEP" = 1 ]; then echo "kept: $T"; else rm -rf "${T:?}"; fi
 [ "$bad" = 0 ] && [ "$ok" = "$EXPECT" ]
