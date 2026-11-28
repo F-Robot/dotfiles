@@ -2,7 +2,7 @@
 # test/run.sh, which gives it expect, has, lnk, snapshot, REPO, T, H and BARE. Every check runs in made-up home
 # folders, with fake package managers where one is called: nothing is installed and nothing is fetched.
 
-CASE_EXPECT=66
+CASE_EXPECT=67
 
 # ---- an --undo that cannot finish keeps its record, says FAILED, ends non-zero; the next --undo finishes it ----
 H8="$T/home8"; mkdir -p "$H8/.config/kitty"; echo old >"$H8/.config/kitty/kitty.conf"; echo "export MINE=1" >"$H8/.zshrc"
@@ -266,3 +266,8 @@ printf '#!/bin/sh\necho 10.06.0\n' >"$D20/hand/gs"; chmod +x "$D20/hand/gs"     
 env -i HOME="$D20/home" PATH="$D20/hand:$D20/prefix/bin:$BARE" HOMEBREW_PREFIX="$D20/prefix" DEPS_TEST=1 DEPS_NO_BREW=1 DEPS_LIST="$D19/list.tsv" zsh "$REPO/deps/dependencies-macos.zsh" --check >"$D20/mac.out" 2>&1
 env -i HOME="$D20/home" PATH="$D20/hand:$D20/prefix/bin:$BARE" HOMEBREW_PREFIX="$D20/prefix" DOTS_OS=macos /bin/bash "$REPO/bin/dots" doctor >"$D20/doctor.out" 2>&1
 expect "with no Homebrew copy installed, a SHADOW line says first: brew install, and prints no mv (both the check and doctor)" 'has "^SHADOW .*$D20/hand/gs.*first: brew install ghostscript" "$D20/mac.out" && ! grep "^SHADOW" "$D20/mac.out" | grep -q " mv " && has "^SHADOW .*$D20/hand/gs.*first: brew install ghostscript" "$D20/doctor.out" && ! grep "^SHADOW" "$D20/doctor.out" | grep -q " mv "'
+
+# ---- a folder named twice on the PATH gives one SHADOW line, not two ----
+env -i HOME="$D19/home" PATH="$D19/hand:$D19/hand:$D19/prefix/bin:$BARE" HOMEBREW_PREFIX="$D19/prefix" DEPS_TEST=1 DEPS_NO_BREW=1 DEPS_LIST="$D19/list.tsv" zsh "$REPO/deps/dependencies-macos.zsh" --check >"$D19/twice.out" 2>&1
+env -i HOME="$D19/home" PATH="$D19/hand:$D19/hand:$D19/prefix/bin:$BARE" HOMEBREW_PREFIX="$D19/prefix" DOTS_OS=macos /bin/bash "$REPO/bin/dots" doctor >"$D19/twice-doc.out" 2>&1
+expect "a folder named twice on the PATH gives one SHADOW line (the check and doctor)" '[ "$(grep -c "^SHADOW .*$D19/hand/gs" "$D19/twice.out")" = 1 ] && [ "$(grep -c "^SHADOW .*$D19/hand/gs" "$D19/twice-doc.out")" = 1 ]'
