@@ -64,7 +64,7 @@ chmod +x "$P3F/kitty" "$P3F/kitten"
 p3_team() { env -i HOME="$P3/home" PATH="$BARE" TEAM_KITTY="$P3F/kitty" TEAM_KITTEN="$P3F/kitten" "$@"; }
 p3_team zsh "$REPO/bin/team" up p3 "$P3/project" >"$P3/up.out" 2>&1
 p3_team KITTY_LISTEN_ON="unix:$P3/the-window.sock" zsh "$REPO/bin/team" _pane p3 lead --dry-key enter >"$P3/pane.out" 2>&1
-expect "the launcher passes no pane's program the window's socket: a program in one pane cannot drive the others" \
+expect "the launcher passes no pane's program the window's socket (the team's password, checked below, guards the window)" \
   'has "^would run: " "$P3/pane.out" && has "^kitty socket for the program: none$" "$P3/pane.out" && ! grep -qF "the-window.sock" "$P3/pane.out"'
 p3_team zsh "$REPO/bin/team" template >"$P3/template.out" 2>&1
 expect "the launcher's default template starts a session with words that name no path" \
