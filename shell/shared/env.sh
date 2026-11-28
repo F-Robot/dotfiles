@@ -26,7 +26,9 @@ export NPM_CONFIG_SIGN_GIT_TAG='true'
 export GCC_COLORS='error=01;31:warning=01;35:note=01;36:caret=01;32:locus=01:quote=01'
 
 # GnuPG: the terminal it asks on; its own folder only where that folder exists
-if [ -t 0 ]; then
+if [ -n "${ZSH_VERSION:-}" ] && [ -n "${TTY:-}" ]; then
+  export GPG_TTY="$TTY"                # zsh knows its terminal: no program to start
+elif [ -t 0 ]; then
   GPG_TTY="$(tty)"
   export GPG_TTY
 fi
@@ -52,6 +54,11 @@ export FZF_DEFAULT_OPTS="\
 export FZF_CTRL_T_COMMAND='fd --type f --hidden --exclude .git --color always'
 export FZF_CTRL_T_OPTS='--layout reverse --ansi'
 export FZF_CTRL_R_OPTS='--layout reverse --ansi'
+
+# ripgrep reads its own file only through this variable (and complains at every run when the file is missing)
+if [ -f "$XDG_CONFIG_HOME/ripgrep/config" ]; then
+  export RIPGREP_CONFIG_PATH="$XDG_CONFIG_HOME/ripgrep/config"
+fi
 
 # OpenCode
 export OPENCODE_DISABLE_TERMINAL_TITLE='true'
