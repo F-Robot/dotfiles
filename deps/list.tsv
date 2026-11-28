@@ -3,11 +3,12 @@
 # TAB; a field that does not apply is "-".
 #
 #   name      what the person reads
-#   group     core | shell | editor | apps | work     (--only takes one or more, with commas)
+#   group     core | shell | editor | apps | desktop | work   (--only takes one or more, with commas; --only desktop
+#             installs that group's optional rows too)
 #   check     how to tell it is there: a command name (several with | : any one is enough), a command with a floor
 #             (<command>>=<version>: there only at that version or later), or path:<file under the home folder>,
 #             font:<part of a font file's name>, odbc:<part of a driver's name>, py:<a module python3 can import>,
-#             psmodule:<a PowerShell module>
+#             psmodule:<a PowerShell module>, winget:<id> (on Windows: winget lists it as installed)
 #   macos     brew:<formula>  cask:<cask>  npm:<package>  psmodule:<module>[@<version>]  system (comes with macOS)
 #             special:<name>[:<argument>]
 #   debian    apt:<package>[,<package>]  npm:<package>  psmodule:<module>[@<version>]  special:<name>[:<argument>]
@@ -56,6 +57,7 @@ direnv	shell	direnv	brew:direnv	apt:direnv	winget:direnv.direnv	-	optional	a fol
 atuin	shell	atuin	brew:atuin	special:atuin	-	v18.25.1	optional	the shells' history, searchable (zsh and bash skip it when missing; no Windows build)
 tldr	shell	tldr	brew:tlrc	apt:tealdeer	winget:tldr-pages.tlrc	-	required	short examples of a command (Homebrew's and winget's tlrc is the official client; Debian's tealdeer gives the same tldr)
 jq	shell	jq	system	apt:jq	winget:jqlang.jq	-	required	JSON at the prompt and in scripts
+fileicon	shell	fileicon	brew:fileicon	-	-	-	required	a file's or a folder's own icon, at the prompt (macOS only)
 gh	shell	gh	brew:gh	special:gh	winget:GitHub.cli	-	required	GitHub at the prompt; Debian takes it from GitHub's own repository (apt's is years behind)
 btop	shell	btop|btop4win	brew:btop	apt:btop	winget:aristocratos.btop4win	-	optional	the machine's load at a glance
 hyperfine	shell	hyperfine	brew:hyperfine	apt:hyperfine	winget:sharkdp.hyperfine	-	optional	timing a command, for the shells' start budget
@@ -69,7 +71,7 @@ python 3	editor	python3|py	brew:python3	apt:python3,python3-venv,python3-pip	win
 sqlite3	editor	sqlite3	system	apt:sqlite3	winget:SQLite.SQLite	-	required	health check: "SQLite3 is available"
 clipboard	editor	pbcopy|xclip|wl-copy|win32yank	system	apt:xclip,wl-clipboard	scoop:win32yank	-	required	health check: "Clipboard tool found" (xclip for X11, wl-clipboard for Wayland)
 imagemagick	editor	magick|convert	brew:imagemagick	apt:imagemagick	winget:ImageMagick.ImageMagick	-	required	health check: 'magick' found: pictures inside the editor
-ghostscript	editor	gs|gswin64c	brew:ghostscript	apt:ghostscript	scoop:ghostscript	-	required	health check: 'gs' found: PDF pages inside the editor; also needed by work that builds PDF files (winget has no package)
+ghostscript	editor	gs>=10.08.0|gswin64c	brew:ghostscript	apt:ghostscript	scoop:ghostscript	-	required	health check: 'gs' found: PDF pages inside the editor; also work that builds PDF files. 10.08.0 or later (Homebrew's current; dots update keeps it there). Debian's apt has older: --check says so; a source build is not offered (70 MB of source and a long build); winget has no package
 prettier	editor	prettier	npm:prettier	npm:prettier	npm:prettier	-	optional	the formatter, also outside the editor
 node provider	editor	neovim-node-host	npm:neovim	npm:neovim	npm:neovim	-	optional	health check warning: Missing "neovim" npm package (an optional provider)
 mermaid	editor	mmdc	npm:@mermaid-js/mermaid-cli	npm:@mermaid-js/mermaid-cli	npm:@mermaid-js/mermaid-cli	-	optional	health check: `mmdc` is required to render Mermaid diagrams
@@ -77,13 +79,27 @@ tectonic	editor	tectonic|pdflatex	brew:tectonic	-	scoop:tectonic	-	optional	heal
 shellcheck	editor	shellcheck	brew:shellcheck	apt:shellcheck	winget:koalaman.shellcheck	-	required	this repository's scripts, checked (test/run.sh runs it when it is there); the editor's shell server uses it
 shfmt	editor	shfmt	brew:shfmt	apt:shfmt	winget:mvdan.shfmt	-	required	the shell scripts' formatter
 stylua	editor	stylua	brew:stylua	special:stylua	winget:JohnnyMorganz.StyLua	v2.6.0	required	the Lua formatter of config/nvim (stylua.toml); apt has none
-pester	editor	psmodule:Pester@5.0.0	psmodule:Pester@5.0.0	psmodule:Pester@5.0.0	psmodule:Pester@5.0.0	-	optional	the PowerShell tests (test/powershell), Pester 5 or later
+pester	editor	psmodule:Pester@5.7.1	psmodule:Pester@5.7.1	psmodule:Pester@5.7.1	psmodule:Pester@5.7.1	-	optional	the PowerShell tests (test/powershell): Pester 5.7.1 or later (the hosted run's pin); 6.2.0 is the version proven on a Mac
 
 # ---- apps: the terminals, the editor, the font (install/terminal-and-editor installs this group and links the configs) ----
 kitty	apps	kitty>=0.36.0|path:/Applications/kitty.app|path:.local/kitty.app/bin/kitty	cask:kitty	special:kitty	-	v0.51.1	required	the terminal of config/kitty (0.36.0 or later: its font line), Homebrew's own on macOS so its updates reach it
 windows terminal	apps	wt	-	-	winget:Microsoft.WindowsTerminal	-	optional	the terminal of config/windows-terminal on Windows
 neovim	apps	nvim>=0.12.0	brew:neovim	special:neovim	winget:Neovim.Neovim	v0.12.6	required	the editor of config/nvim (0.12.0 or later: LazyVim keeps nvim-treesitter at an old commit on 0.11; apt's is older still)
 nerd font	apps	font:FiraCodeNerdFont	cask:font-fira-code-nerd-font	special:nerd_font	scoop:nerd-fonts/FiraCode-NF	v3.5.1	required	the terminals name FiraCode Nerd Font (kitty's fonts.conf, Windows Terminal's fragment); the prompt's and the editor's signs
+
+# ---- desktop: the work's apps. All optional: --with-optional, or --only desktop, installs them. App Store-only apps
+# (TestFlight, Apple's Developer app) are installed from the App Store by hand: no script can. ----
+box drive	desktop	path:/Applications/Box.app|winget:Box.Box	cask:box-drive	-	winget:Box.Box	-	optional	the work's shared files, as a drive
+claude desktop	desktop	path:/Applications/Claude.app|winget:Anthropic.Claude	cask:claude	-	winget:Anthropic.Claude	-	optional	the assistant's desktop app (its CLI is the claude row)
+chatgpt	desktop	path:/Applications/ChatGPT.app|winget:OpenAI.ChatGPT	cask:chatgpt	-	winget:OpenAI.ChatGPT	-	optional	a second assistant, as a desktop app
+firefox developer edition	desktop	path:/Applications/Firefox Developer Edition.app|winget:Mozilla.Firefox.DeveloperEdition	cask:firefox@developer-edition	-	winget:Mozilla.Firefox.DeveloperEdition	-	optional	a second browser for the web apps' tests by hand
+google chrome	desktop	path:/Applications/Google Chrome.app|winget:Google.Chrome	cask:google-chrome	-	winget:Google.Chrome	-	optional	the browser the web apps are built and tested in
+microsoft excel	desktop	path:/Applications/Microsoft Excel.app|winget:Microsoft.Office	cask:microsoft-excel	-	winget:Microsoft.Office	-	optional	the work's spreadsheets (on Windows, with the rest of Office)
+microsoft outlook	desktop	path:/Applications/Microsoft Outlook.app|winget:Microsoft.Office	cask:microsoft-outlook	-	winget:Microsoft.Office	-	optional	the work's mail and calendar (on Windows, with the rest of Office)
+microsoft teams	desktop	path:/Applications/Microsoft Teams.app|winget:Microsoft.Teams	cask:microsoft-teams	-	winget:Microsoft.Teams	-	optional	the work's calls and chats
+obsidian	desktop	path:/Applications/Obsidian.app|winget:Obsidian.Obsidian	cask:obsidian	-	winget:Obsidian.Obsidian	-	optional	the notes (a vault of plain files)
+teamviewer	desktop	path:/Applications/TeamViewer.app|winget:TeamViewer.TeamViewer	cask:teamviewer	-	winget:TeamViewer.TeamViewer	-	optional	another machine's screen, at a distance
+nordvpn	desktop	path:/Applications/NordVPN.app|winget:NordSecurity.NordVPN	cask:nordvpn	-	winget:NordSecurity.NordVPN	-	optional	the VPN
 
 # ---- work: what the projects on this machine are run with ----
 uv	work	uv	special:uv	special:uv	winget:astral-sh.uv	0.13.10	required	python projects: it installs python itself and builds each environment (its own installer on macOS and Debian, so `uv self update` updates it)
@@ -93,6 +109,8 @@ gitleaks	work	gitleaks>=8.25.0	brew:gitleaks	special:gitleaks	winget:Gitleaks.Gi
 unixodbc	work	odbcinst	brew:unixodbc	apt:unixodbc,unixodbc-dev	-	-	required	database drivers are loaded through it (Windows has its own driver manager)
 sql server driver	work	odbc:ODBC Driver 18	special:msodbcsql	special:msodbcsql	winget:Microsoft.msodbcsql.18	-	required	Microsoft's ODBC driver 18; its licence is put to the person, never accepted for them
 vercel	work	vercel	npm:vercel	npm:vercel	npm:vercel	-	required	the hosting service's CLI
+awscli	work	aws	brew:awscli	special:awscli	winget:Amazon.AWSCLI	2.42.5	required	the cloud's command line (Amazon's own v2 installer on Debian: apt's is old, or absent on Ubuntu 24.04)
+xleak	work	xleak	brew:xleak	-	winget:bgreenwell.xleak	-	optional	Excel files read in the terminal (a viewer with search)
 claude	work	claude	special:claude	special:claude	special:claude	2.1.332	required	the assistant's CLI, by its own installer at the pinned version (it then updates itself)
 
 # ---- an editor row that needs uv, so it stands after it ----

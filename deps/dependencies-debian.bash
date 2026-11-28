@@ -193,7 +193,9 @@ special_node() {   # the pin: the node version. Made nvm's default, or, with "be
   load_node
   have nvm || { say "    nvm is not loaded: the row above must succeed first"; return 1; }
   nvm install "${PIN:?the row names no pin}" || return 1
-  if [ "${1:-}" != beside ]; then nvm alias default "$PIN"; fi
+  # nvm install also switches this script's own node to the one installed: a node beside the default hands the
+  # rows after it (npm's) back to the default, so their packages land in the node a new shell runs.
+  if [ "${1:-}" != beside ]; then nvm alias default "$PIN"; else nvm use default >/dev/null; fi
 }
 special_uv() {   # the pin: uv's version
   # uv's own per-version installer (it carries that version's checksums), so `uv self update` updates it.
@@ -309,6 +311,16 @@ special_yq() {
   fi
   rm -rf "${tmp:?}"; return $rc
 }
+special_awscli() {
+  # apt's aws is old (Debian 12) or absent (Ubuntu 24.04): Amazon's own v2 installer at the row's pin, into
+  # ~/.local, no sudo. Amazon signs the file with its key and publishes no checksum file.
+  local a tmp rc
+  case "$ARCH" in aarch64|arm64) a=aarch64 ;; *) a=x86_64 ;; esac
+  tmp="$(mktemp -d)"
+  fetch "https://awscli.amazonaws.com/awscli-exe-linux-$a-${PIN:?the row names no pin}.zip" "$tmp/aws.zip" \
+    && unzip -q -o "$tmp/aws.zip" -d "$tmp" && "$tmp/aws/install" -i "$HOME/.local/aws-cli" -b "$BIN" --update
+  rc=$?; rm -rf "${tmp:?}"; return $rc
+}
 special_claude() {   # the pin: the version its installer installs (it checks its own download; then it updates itself)
   curl -fsSL https://claude.ai/install.sh | bash -s "${PIN:?the row names no pin}"
 }
@@ -385,7 +397,11 @@ while IFS=$'\t' read -r name group check _mac how _win PIN need why extra; do
     if [ "$CHECK" = 1 ]; then found_line "$how"; say "ok        $name$LINE"; fi
     continue
   fi
-  if [ "$need" = optional ] && [ "$OPTIONAL" = 0 ]; then
+  # An apt row below its floor: apt has no newer one to give, so it is said and does not count as missing.
+  if [ -n "$OLD" ] && [ "${how#apt:}" != "$how" ]; then
+    there=$((there+1)); say "OLD       $name  $OLD  ($how: apt has no newer one here; Debian's security updates patch it)"; continue
+  fi
+  if [ "$need" = optional ] && [ "$OPTIONAL" = 0 ] && ! { [ "$group" = desktop ] && [ "${ONLY#*,desktop,}" != "$ONLY" ]; }; then
     skipped=$((skipped+1))
     if [ "$CHECK" = 1 ]; then
       if [ -n "$OLD" ]; then say "optional  $name  (old: $OLD; --with-optional installs it: $how)"

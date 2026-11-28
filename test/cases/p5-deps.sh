@@ -2,7 +2,7 @@
 # test/run.sh, which gives it expect, has, lnk, snapshot, REPO, T, H and BARE. Every check runs in made-up home
 # folders, with fake package managers where one is called: nothing is installed and nothing is fetched.
 
-CASE_EXPECT=49
+CASE_EXPECT=67
 
 # ---- an --undo that cannot finish keeps its record, says FAILED, ends non-zero; the next --undo finishes it ----
 H8="$T/home8"; mkdir -p "$H8/.config/kitty"; echo old >"$H8/.config/kitty/kitty.conf"; echo "export MINE=1" >"$H8/.zshrc"
@@ -23,7 +23,7 @@ D9="$T/deps9"; mkdir -p "$D9/bin" "$D9/home/.cargo/bin"
 p5_tool() { printf '#!/bin/sh\n[ "$1" = --version ] && echo "%s %s"\n' "$2" "$3" >"$1"; chmod +x "$1"; }
 p5_tool "$D9/bin/p5-new" p5-new 2.4.1; p5_tool "$D9/bin/p5-old" p5-old 1.9.0; p5_tool "$D9/home/.cargo/bin/p5-cargo" p5-cargo 0.5.0
 { printf 'p5 new\tshell\tp5-new>=2.0.0\tbrew:p5-new\tapt:p5-new\twinget:No.Such\t-\trequired\ta test row\n'
-  printf 'p5 old\tshell\tp5-old>=2.0.0\tbrew:p5-old\tapt:p5-old\twinget:No.Such\t-\trequired\ta test row\n'
+  printf 'p5 old\tshell\tp5-old>=2.0.0\tbrew:p5-old\tspecial:p5_old\twinget:No.Such\t-\trequired\ta test row\n'
   printf 'p5 cargo\tshell\tp5-cargo\tbrew:p5-cargo\tapt:p5-cargo\twinget:No.Such\t-\trequired\ta test row\n'; } >"$D9/list.tsv"
 p5_deps9() { env -i HOME="$D9/home" PATH="$D9/bin:$D9/home/.cargo/bin:$BARE" DEPS_TEST=1 DEPS_LIST="$D9/list.tsv" "$@" --check; }
 p5_deps9 zsh "$REPO/deps/dependencies-macos.zsh" >"$D9/mac.out" 2>&1; r91=$?
@@ -94,7 +94,8 @@ printf '#!/bin/sh\necho "cargo $*" >>"%s/calls.log"\necho "error: rustup could n
 printf '#!/bin/sh\necho "npm $*" >>"%s/calls.log"\nexit 1\n' "$D13" >"$D13/npm-fails"; chmod +x "$D13/npm-fails"
 printf '#!/bin/sh\necho "brew $*" >>"%s/calls.log"\necho "${HOMEBREW_NO_INSTALL_CLEANUP:-cleanup allowed}" >>"%s/brew-env.log"\n' "$D13" "$D13" >"$FK13/brew"
 cp "$FK13/uv" "$D13/home/.local/bin/uv"; : >"$D13/home/.config/uv/uv-receipt.json"       # uv's installer's copy, with its receipt
-p5_dots() { env -i HOME="$D13/home" PATH="$FK13:$D13/home/.local/bin:$BARE" DOTS_OS=macos /bin/bash "$REPO/bin/dots" "$@"; }
+mkdir -p "$D13/prefix"                                                # a made-up Homebrew prefix: no driver in it
+p5_dots() { env -i HOME="$D13/home" PATH="$FK13:$D13/home/.local/bin:$BARE" HOMEBREW_PREFIX="$D13/prefix" DOTS_OS=macos /bin/bash "$REPO/bin/dots" "$@"; }
 p5_dots update --dry-run >"$D13/dry.out" 2>&1; rd=$?
 expect "dots update --dry-run says each step's command and runs none" '[ "$rd" = 0 ] && [ ! -s "$D13/calls.log" ] && has "brew update" "$D13/dry.out" && has "uv tool upgrade --all" "$D13/dry.out" && has "npm update -g" "$D13/dry.out"'
 p5_dots update >"$D13/update.out" 2>&1; ru=$?
@@ -118,7 +119,7 @@ expect "install/macos-defaults --apply without a terminal refuses and writes not
 # ---- the one list and its scripts (these checks came from test/run.sh's section 6 when the list grew to nine
 # fields: name group check macos debian windows pin need why) ----
 L="$REPO/deps/list.tsv"
-expect "every row of the list has nine fields, a known group and a known need" '[ -z "$(awk -F"\t" "!/^#/ && NF>0 && (NF!=9 || \$2 !~ /^(core|shell|editor|apps|work)\$/ || \$8 !~ /^(required|optional)\$/)" "$L")" ] && [ "$(awk -F"\t" "!/^#/ && NF==9" "$L" | wc -l | tr -d " ")" -ge 40 ]'
+expect "every row of the list has nine fields, a known group and a known need" '[ -z "$(awk -F"\t" "!/^#/ && NF>0 && (NF!=9 || \$2 !~ /^(core|shell|editor|apps|desktop|work)\$/ || \$8 !~ /^(required|optional)\$/)" "$L")" ] && [ "$(awk -F"\t" "!/^#/ && NF==9" "$L" | wc -l | tr -d " ")" -ge 40 ]'
 expect "every way the list names is one the scripts know (macOS, Debian, Windows)" '[ -z "$(awk -F"\t" "!/^#/ && NF==9 && \$4 !~ /^(brew:|cask:|npm:|special:|psmodule:|system\$|-\$)/" "$L")" ] && [ -z "$(awk -F"\t" "!/^#/ && NF==9 && \$5 !~ /^(apt:|npm:|special:|psmodule:|-\$)/" "$L")" ] && [ -z "$(awk -F"\t" "!/^#/ && NF==9 && \$6 !~ /^(winget:|scoop:|npm:|special:|psmodule:|system\$|-\$)/" "$L")" ]'
 miss9=""
 for s in $(awk -F'\t' '!/^#/ && NF==9 && $4 ~ /^special:/{split($4,a,":"); print a[2]}' "$L" | sort -u); do grep -q "^special_$s() " "$REPO/deps/dependencies-macos.zsh" || miss9="$miss9 macos:$s"; done
@@ -126,7 +127,7 @@ for s in $(awk -F'\t' '!/^#/ && NF==9 && $5 ~ /^special:/{split($5,a,":"); print
 expect "each POSIX script has a function for every special the list gives it" '[ -z "$miss9" ]'
 expect "no special function is left in a POSIX script that the list no longer names" '[ -z "$(for s in $(sed -n "s/^special_\([a-z_]*\)() .*/\1/p" "$REPO/deps/dependencies-macos.zsh"); do awk -F"\t" -v s="special:$s" "index(\$4, s)==1{f=1} END{exit f?0:1}" "$L" || echo "macos:$s"; done; for s in $(sed -n "s/^special_\([a-z_]*\)() .*/\1/p" "$REPO/deps/dependencies-debian.bash"); do awk -F"\t" -v s="special:$s" "index(\$5, s)==1{f=1} END{exit f?0:1}" "$L" || echo "debian:$s"; done)" ]'
 expect "the editor's rows hold both optional providers of its health check (node and python)" 'has "^node provider	editor	" "$L" && has "^python provider	editor	.*py:pynvim.*	optional	" "$L"'
-expect "every special that downloads or pipes into a shell names its version in the pin field, and every pin is a version" '[ -z "$(awk -F"\t" "!/^#/ && NF==9 && (\$4 ~ /^special:(nvm|node|uv|claude)\$/ || \$5 ~ /^special:(starship|fzf|lazygit|nvm|node|uv|bun|kitty|neovim|nerd_font|gitleaks|delta|tree_sitter|stylua|zoxide|atuin|yq|claude)\$/) && \$7 !~ /^(bun-)?v?[0-9]+\.[0-9]+(\.[0-9]+)?\$/" "$L")" ] && [ -z "$(awk -F"\t" "!/^#/ && NF==9 && \$7 != \"-\" && \$7 !~ /^(bun-)?v?[0-9]+\.[0-9]+(\.[0-9]+)?\$/" "$L")" ]'
+expect "every special that downloads or pipes into a shell names its version in the pin field, and every pin is a version" '[ -z "$(awk -F"\t" "!/^#/ && NF==9 && (\$4 ~ /^special:(nvm|node|uv|claude)\$/ || \$5 ~ /^special:(starship|fzf|lazygit|nvm|node|uv|bun|kitty|neovim|nerd_font|gitleaks|delta|tree_sitter|stylua|zoxide|atuin|yq|claude|awscli)\$/) && \$7 !~ /^(bun-)?v?[0-9]+\.[0-9]+(\.[0-9]+)?\$/" "$L")" ] && [ -z "$(awk -F"\t" "!/^#/ && NF==9 && \$7 != \"-\" && \$7 !~ /^(bun-)?v?[0-9]+\.[0-9]+(\.[0-9]+)?\$/" "$L")" ]'
 expect "node is pinned to 26, the active long-term line, and its check names the same version as its pin" 'awk -F"\t" "\$1==\"node\" {f=1; ok=(\$7 ~ /^v26\./ && index(\$3, \$7 \"/bin/node\") > 0)} END{exit !(f && ok)}" "$L"'
 DEPS_TEST=1 zsh "$REPO/deps/dependencies-macos.zsh" --check >"$T/p5-deps-mac.out" 2>&1; p5_rc_mac=$?
 DEPS_TEST=1 /bin/bash "$REPO/deps/dependencies-debian.bash" --check >"$T/p5-deps-deb.out" 2>&1; p5_rc_deb=$?
@@ -196,3 +197,77 @@ expect "dots update --plugins moves the editor's plugins (Lazy! sync) and says t
 
 # ---- PowerShell on macOS is Homebrew's formula (its cask is gone; only a preview cask is left) ----
 expect "the powershell row takes Homebrew's powershell formula on macOS, not a cask" 'awk -F"\t" "\$1==\"powershell\" {f=1; ok=(\$4 == \"brew:powershell\")} END{exit !(f && ok)}" "$REPO/deps/list.tsv"'
+
+# ---- Homebrew's tap trust and the driver's OpenSSL, through a fake Homebrew prefix: the person answers each ----
+D16="$T/brew16"; P16="$D16/prefix"; FK16="$D16/fake"; mkdir -p "$FK16" "$D16/home" "$P16/opt/msodbcsql18" "$P16/Cellar/openssl@3/3.6.3" "$P16/Cellar/openssl@4/4.1.0"
+p5_brew16_reset() { /bin/rm -f "$P16/opt/openssl"; ln -s ../Cellar/openssl@4/4.1.0 "$P16/opt/openssl"; : >"$D16/brew.log"; }
+printf '#!/bin/sh\necho "brew $*" >>"%s/brew.log"\ncase "$1" in\n  untrust) [ $# = 1 ] && printf "Untrusted taps:\\n  microsoft/mssql-release\\nUntrusted formulae:\\n  microsoft/mssql-release/msodbcsql17\\n  microsoft/mssql-release/msodbcsql18\\n" ;;\n  list) printf "microsoft/mssql-release/msodbcsql18\\nwget\\n" ;;\nesac\nexit 0\n' "$D16" >"$FK16/brew"; chmod +x "$FK16/brew"
+echo yes >"$D16/yes"; echo no >"$D16/no"
+printf 'sql server driver\twork\tsh\tspecial:msodbcsql\t-\t-\t-\trequired\ta test row\n' >"$D16/list-ok.tsv"     # the driver's row, there already
+printf 'sql server driver\twork\todbc:No Such Driver 99\tspecial:msodbcsql\t-\t-\t-\trequired\ta test row\n' >"$D16/list-driver.tsv"
+p5_mac16() { env -i HOME="$D16/home" PATH="$FK16:$BARE" HOMEBREW_PREFIX="$P16" DEPS_TEST=1 DEPS_NO_BREW=1 DEPS_LIST="$1" DEPS_TTY="$2" zsh "$REPO/deps/dependencies-macos.zsh" ${3:-}; }
+p5_brew16_reset; p5_mac16 "$D16/list-ok.tsv" "$D16/yes" --check >"$D16/check.out" 2>&1; r161=$?
+expect "--check says when the driver's OpenSSL link points to openssl@4, fails, and changes nothing" '[ "$r161" = 1 ] && has "openssl@4" "$D16/check.out" && has "SQL Server driver" "$D16/check.out" && [ "$(readlink "$P16/opt/openssl")" = ../Cellar/openssl@4/4.1.0 ]'
+p5_brew16_reset; p5_mac16 "$D16/list-ok.tsv" "$D16/yes" >"$D16/yes.out" 2>&1
+p5_link_yes="$(readlink "$P16/opt/openssl")"
+p5_brew16_reset; p5_mac16 "$D16/list-ok.tsv" "$D16/no" >"$D16/no.out" 2>&1
+expect "after its Homebrew steps the install offers the re-point to the newest openssl@3, made only on a yes, with the way back said" '[ "$p5_link_yes" = ../Cellar/openssl@3/3.6.3 ] && has "ln -sfn ../Cellar/openssl@4/4.1.0" "$D16/yes.out" && [ "$(readlink "$P16/opt/openssl")" = ../Cellar/openssl@4/4.1.0 ] && has "ln -sfn ../Cellar/openssl@3/3.6.3" "$D16/no.out"'
+p5_brew16_reset; /bin/rm -rf "$P16/opt/msodbcsql18"; p5_mac16 "$D16/list-driver.tsv" "$D16/yes" >"$D16/drv-yes.out" 2>&1; cp "$D16/brew.log" "$D16/drv-yes.log"
+p5_brew16_reset; p5_mac16 "$D16/list-driver.tsv" "$D16/no" >"$D16/drv-no.out" 2>&1; mkdir -p "$P16/opt/msodbcsql18"
+expect "the driver's install trusts that one formula of Microsoft's tap, as Homebrew's Tap Trust says, only on a yes; never the whole tap" 'has "^brew tap microsoft/mssql-release https://github.com/Microsoft/homebrew-mssql-release$" "$D16/drv-yes.log" && has "^brew trust --formula microsoft/mssql-release/msodbcsql18$" "$D16/drv-yes.log" && has "^brew install microsoft/mssql-release/msodbcsql18$" "$D16/drv-yes.log" && ! has "^brew trust microsoft/mssql-release$" "$D16/drv-yes.log" && ! has "^brew (trust|install)" "$D16/brew.log"'
+p5_dots16() { env -i HOME="$D16/home" PATH="$FK16:$BARE" HOMEBREW_PREFIX="$P16" DOTS_OS=macos DOTS_TTY="$1" /bin/bash "$REPO/bin/dots" "${@:2}"; }
+p5_brew16_reset; p5_dots16 "$D16/yes" update >"$D16/dots-yes.out" 2>&1; p5_dots_link="$(readlink "$P16/opt/openssl")"; cp "$D16/brew.log" "$D16/dots-yes.log"
+p5_brew16_reset; p5_dots16 "$D16/no" update >"$D16/dots-no.out" 2>&1
+expect "dots update names an installed formula Homebrew skips as untrusted and trusts it, and re-points the driver's OpenSSL, each only on a yes" 'has "^brew trust --formula microsoft/mssql-release/msodbcsql18$" "$D16/dots-yes.log" && [ "$p5_dots_link" = ../Cellar/openssl@3/3.6.3 ] && ! has "^brew trust" "$D16/brew.log" && [ "$(readlink "$P16/opt/openssl")" = ../Cellar/openssl@4/4.1.0 ] && has "brew trust --formula microsoft/mssql-release/msodbcsql18" "$D16/dots-no.out" && ! has "msodbcsql17" "$D16/dots-no.out"'
+p5_brew16_reset; p5_dots16 "$D16/yes" doctor >"$D16/doc-bad.out" 2>&1; p5_doc_link="$(readlink "$P16/opt/openssl")"
+ln -sfn ../Cellar/openssl@3/3.6.3 "$P16/opt/openssl"; p5_dots16 "$D16/yes" doctor >"$D16/doc-ok.out" 2>&1
+expect "dots doctor checks the driver's OpenSSL link whenever the driver is installed, and changes nothing" '[ "$p5_doc_link" = ../Cellar/openssl@4/4.1.0 ] && has "^PROBLEM .*openssl@4" "$D16/doc-bad.out" && has "^ok     the SQL Server driver.s OpenSSL" "$D16/doc-ok.out"'
+
+# ---- the tools in daily use that were missing, and the desktop group (the work's apps) ----
+expect "the list holds aws, fileicon and xleak, each from Homebrew on macOS, with its Windows id where winget has one" 'has "^awscli	work	aws	brew:awscli	special:awscli	winget:Amazon.AWSCLI	[0-9]" "$L" && has "^fileicon	shell	fileicon	brew:fileicon	-	-	-	" "$L" && has "^xleak	work	xleak	brew:xleak	-	winget:bgreenwell.xleak	-	optional	" "$L" && ! has "ast-grep/napi" "$L"'
+expect "the desktop group holds the work's apps, each optional, a Homebrew cask, its app's path and its winget id" '[ "$(awk -F"\t" "\$2==\"desktop\" && \$8==\"optional\" && \$4 ~ /^cask:/ && \$3 ~ /^path:\/Applications\/.*\.app\|winget:/ && \$6 ~ /^winget:/" "$L" | wc -l | tr -d " ")" = 11 ] && [ -z "$(awk -F"\t" "\$2==\"desktop\" && \$8 != \"optional\"" "$L")" ]'
+D17="$T/desktop17"; mkdir -p "$D17/fake" "$D17/home"
+printf '#!/bin/sh\necho "brew $*" >>"%s/brew.log"\nexit 0\n' "$D17" >"$D17/fake/brew"; chmod +x "$D17/fake/brew"
+{ printf 'made-up app\tdesktop\tpath:/Applications/No Such App.app|winget:No.Such\tcask:no-such-app\t-\twinget:No.Such\t-\toptional\ta test row\n'
+  printf 'made-up extra\tshell\tno-such-command-xyz\tbrew:no-such\t-\t-\t-\toptional\ta test row\n'; } >"$D17/list.tsv"
+env -i HOME="$D17/home" PATH="$D17/fake:$BARE" DEPS_TEST=1 DEPS_NO_BREW=1 DEPS_LIST="$D17/list.tsv" zsh "$REPO/deps/dependencies-macos.zsh" --only desktop,shell >"$D17/only.out" 2>&1
+expect "--only desktop installs the desktop group's optional apps; another group's optional rows still wait for --with-optional" 'has "^brew install --cask no-such-app$" "$D17/brew.log" && ! has "no-such$" "$D17/brew.log" && has "1 optional left out" "$D17/only.out"'
+D18="$T/aws18"; mkdir -p "$D18/fake" "$D18/fixtures/aws" "$D18/home"
+printf '#!/bin/sh\nout=""; url=""\nwhile [ $# -gt 0 ]; do case "$1" in -o) out="$2"; shift ;; http*) url="$1" ;; esac; shift; done\necho "$url" >>"%s/curl.log"\nf="%s/${url##*/}"\n[ -f "$f" ] || exit 22\nif [ -n "$out" ]; then cp "$f" "$out"; else cat "$f"; fi\n' "$D18" "$D18/fixtures" >"$D18/fake/curl"; chmod +x "$D18/fake/curl"
+printf '#!/bin/sh\necho "install $*" >>"%s/install.log"\nwhile [ $# -gt 0 ]; do case "$1" in -b) mkdir -p "$2"; printf "#!/bin/sh\\n" >"$2/aws"; chmod +x "$2/aws"; shift ;; esac; shift; done\n' "$D18" >"$D18/fixtures/aws/install"; chmod +x "$D18/fixtures/aws/install"
+(cd "$D18/fixtures" && zip -q -r awscli-exe-linux-x86_64-2.42.5.zip aws)
+printf 'awscli\twork\taws\tbrew:awscli\tspecial:awscli\twinget:Amazon.AWSCLI\t2.42.5\trequired\ta test row\n' >"$D18/list.tsv"
+env -i HOME="$D18/home" PATH="$D18/fake:$BARE" DEPS_TEST=1 DEPS_ARCH=x86_64 DEPS_LIST="$D18/list.tsv" /bin/bash "$REPO/deps/dependencies-debian.bash" >"$D18/out" 2>&1
+expect "Debian's aws comes from Amazon's own v2 installer at the row's pin, into ~/.local without sudo" 'has "^https://awscli.amazonaws.com/awscli-exe-linux-x86_64-2.42.5.zip$" "$D18/curl.log" && has "^install -i $D18/home/.local/aws-cli -b $D18/home/.local/bin" "$D18/install.log" && has "installed: awscli" "$D18/out"'
+expect "the Windows script finds an app by its winget id, and takes the desktop group's optional rows with -Only desktop" 'has "winget list --exact --id" "$W" && has "desktop" "$W"'
+
+# ---- Pester: a floor, not an exact pin: 5.7.1, the hosted run's pin (6.2.0 is the version proven on a Mac) ----
+expect "the pester row asks for Pester 5.7.1 or later in its check and its three ways" 'awk -F"\t" "\$1==\"pester\" {f=1; ok=(\$3==\"psmodule:Pester@5.7.1\" && \$4==\"psmodule:Pester@5.7.1\" && \$5==\"psmodule:Pester@5.7.1\" && \$6==\"psmodule:Pester@5.7.1\")} END{exit !(f && ok)}" "$REPO/deps/list.tsv"'
+
+# ---- Ghostscript: the latest as a floor; which gs answers; a hand-built gs before Homebrew's is named, for a hand ----
+expect "the ghostscript row asks for Homebrew's current release (10.08.0) or later" 'awk -F"\t" "\$1==\"ghostscript\" {f=1; ok=(\$3 ~ /^gs>=10\.08\.0\|/ && \$4==\"brew:ghostscript\")} END{exit !(f && ok)}" "$REPO/deps/list.tsv"'
+D19="$T/gs19"; mkdir -p "$D19/hand" "$D19/prefix/bin" "$D19/home"
+printf '#!/bin/sh\necho 10.06.0\n' >"$D19/hand/gs"; printf '#!/bin/sh\necho 10.08.0\n' >"$D19/prefix/bin/gs"; chmod +x "$D19/hand/gs" "$D19/prefix/bin/gs"
+printf 'ghostscript\teditor\tgs>=10.08.0|gswin64c\tbrew:ghostscript\tapt:ghostscript\tscoop:ghostscript\t-\trequired\ta test row\n' >"$D19/list.tsv"
+env -i HOME="$D19/home" PATH="$D19/hand:$D19/prefix/bin:$BARE" HOMEBREW_PREFIX="$D19/prefix" DEPS_TEST=1 DEPS_NO_BREW=1 DEPS_LIST="$D19/list.tsv" zsh "$REPO/deps/dependencies-macos.zsh" --check >"$D19/mac.out" 2>&1
+expect "--check says which gs answers and its version, and names a gs before Homebrew's with the command to move it aside by hand" 'has "^OLD       ghostscript  10\.06\.0, 10\.08\.0 or later wanted" "$D19/mac.out" && has "^SHADOW    gs: $D19/hand/gs .*before Homebrew.s" "$D19/mac.out" && has "mv $D19/hand/gs $D19/hand/gs\.before-homebrew" "$D19/mac.out"'
+env -i HOME="$D19/home" PATH="$D19/hand:$D19/prefix/bin:$BARE" HOMEBREW_PREFIX="$D19/prefix" DOTS_OS=macos /bin/bash "$REPO/bin/dots" doctor >"$D19/doctor.out" 2>&1
+expect "dots doctor says which gs answers, its version, and the gs before Homebrew's with the command to move it aside" 'has "^gs     $D19/hand/gs answers: Ghostscript 10\.06\.0" "$D19/doctor.out" && has "^SHADOW .*$D19/hand/gs" "$D19/doctor.out" && has "mv $D19/hand/gs $D19/hand/gs\.before-homebrew" "$D19/doctor.out" && [ -x "$D19/hand/gs" ]'
+printf 'ghostscript\teditor\tgs>=10.08.0|gswin64c\tbrew:ghostscript\tapt:ghostscript\tscoop:ghostscript\t-\trequired\ta test row\n' >"$D19/list-deb.tsv"
+env -i HOME="$D19/home" PATH="$D19/hand:$BARE" DEPS_TEST=1 DEPS_LIST="$D19/list-deb.tsv" /bin/bash "$REPO/deps/dependencies-debian.bash" --check >"$D19/deb.out" 2>&1; r19=$?
+expect "on Debian an apt row below its floor is said (apt has no newer one) and does not fail the check" '[ "$r19" = 0 ] && has "^OLD       ghostscript  10\.06\.0, 10\.08\.0 or later wanted .*apt has no newer" "$D19/deb.out"'
+
+# ---- after installing a node beside the default, the scripts go back to the default: npm rows land in it ----
+expect "after the 24 is installed beside it, both POSIX scripts go back to the default node before the rows after it" 'awk "/^nvm install v24.22.3\$/{b=1; next} b && /^nvm use default\$/{ok=1} END{exit !ok}" "$D15/nvm-mac.log" && awk "/^nvm install v24.22.3\$/{b=1; next} b && /^nvm use default\$/{ok=1} END{exit !ok}" "$D15/nvm.log"'
+
+# ---- a SHADOW line prints the mv ONLY when Homebrew's copy is installed; otherwise "first: brew install", no mv ----
+D20="$T/gs20"; mkdir -p "$D20/hand" "$D20/prefix/bin" "$D20/home"
+printf '#!/bin/sh\necho 10.06.0\n' >"$D20/hand/gs"; chmod +x "$D20/hand/gs"            # no gs in Homebrew's folder here
+env -i HOME="$D20/home" PATH="$D20/hand:$D20/prefix/bin:$BARE" HOMEBREW_PREFIX="$D20/prefix" DEPS_TEST=1 DEPS_NO_BREW=1 DEPS_LIST="$D19/list.tsv" zsh "$REPO/deps/dependencies-macos.zsh" --check >"$D20/mac.out" 2>&1
+env -i HOME="$D20/home" PATH="$D20/hand:$D20/prefix/bin:$BARE" HOMEBREW_PREFIX="$D20/prefix" DOTS_OS=macos /bin/bash "$REPO/bin/dots" doctor >"$D20/doctor.out" 2>&1
+expect "with no Homebrew copy installed, a SHADOW line says first: brew install, and prints no mv (both the check and doctor)" 'has "^SHADOW .*$D20/hand/gs.*first: brew install ghostscript" "$D20/mac.out" && ! grep "^SHADOW" "$D20/mac.out" | grep -q " mv " && has "^SHADOW .*$D20/hand/gs.*first: brew install ghostscript" "$D20/doctor.out" && ! grep "^SHADOW" "$D20/doctor.out" | grep -q " mv "'
+
+# ---- a folder named twice on the PATH gives one SHADOW line, not two ----
+env -i HOME="$D19/home" PATH="$D19/hand:$D19/hand:$D19/prefix/bin:$BARE" HOMEBREW_PREFIX="$D19/prefix" DEPS_TEST=1 DEPS_NO_BREW=1 DEPS_LIST="$D19/list.tsv" zsh "$REPO/deps/dependencies-macos.zsh" --check >"$D19/twice.out" 2>&1
+env -i HOME="$D19/home" PATH="$D19/hand:$D19/hand:$D19/prefix/bin:$BARE" HOMEBREW_PREFIX="$D19/prefix" DOTS_OS=macos /bin/bash "$REPO/bin/dots" doctor >"$D19/twice-doc.out" 2>&1
+expect "a folder named twice on the PATH gives one SHADOW line (the check and doctor)" '[ "$(grep -c "^SHADOW .*$D19/hand/gs" "$D19/twice.out")" = 1 ] && [ "$(grep -c "^SHADOW .*$D19/hand/gs" "$D19/twice-doc.out")" = 1 ]'
