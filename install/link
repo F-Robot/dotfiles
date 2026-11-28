@@ -14,7 +14,7 @@
 #      (~/.config/powershell/Microsoft.PowerShell_profile.ps1) becomes a two-line stub like the shells' start files;
 #   3. git's name and email are copied from the old ~/.config/git/config into config/git/local.gitconfig
 #      (untracked, inside the repository), without being shown;
-#   4. the four zsh plugins are fetched at the commits of install/zsh-plugins.tsv.
+#   4. the zsh plugins are fetched at the commits of install/zsh-plugins.tsv.
 #
 # IT NEVER DELETES OR OVERWRITES ANYTHING OF YOURS. A file, a folder OR A LINK that is in the way is MOVED beside
 # itself as <name>.before-dotfiles-<date and time>. Only two things are ever rewritten in place, because this
