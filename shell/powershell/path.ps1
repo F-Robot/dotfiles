@@ -9,8 +9,11 @@ function global:Add-DotfilesPath([string]$Folder) {
 }
 
 # Get-DotfilesInit <name> <program> <arguments>: the start code a program prints for PowerShell, kept in the cache
-# and made again when the program changes (its date and size), as path.sh's _cached_init does for the POSIX shells.
-# Returns the cached file, or nothing when the program is missing or prints nothing. The caller dot-sources it.
+# (pwsh-<name>.ps1) and used only while its first line holds the program's KEY: its path with every link resolved,
+# its size and its date (whole seconds since 1970, UTC). A tool moved elsewhere (mv keeps size and date), or an
+# older-dated copy that takes its place, makes the start code again, so the cache never names a program that is gone.
+# The same key as the POSIX shells' cache. Returns the cached file, or nothing when the program is missing or prints
+# nothing. The caller dot-sources it.
 function global:Get-DotfilesInit([string]$Name, [string]$Program, [string[]]$Arguments) {
   $cmd = Get-Command -Name $Program -CommandType Application -ErrorAction Ignore | Select-Object -First 1
   if (-not $cmd) { return }
@@ -19,14 +22,16 @@ function global:Get-DotfilesInit([string]$Name, [string]$Program, [string[]]$Arg
     $target = $item.ResolveLinkTarget($true)
     if ($target) { $item = $target }
   }
+  $key = '# dotfiles-cache-key: {0} {1} {2}' -f $item.FullName, $item.Length,
+    [System.DateTimeOffset]::new($item.LastWriteTimeUtc).ToUnixTimeSeconds()
   $dir = Join-Path $env:XDG_CACHE_HOME 'dotfiles'
-  $file = Join-Path $dir ('pwsh-{0}-{1}-{2}.ps1' -f $Name, $item.LastWriteTimeUtc.Ticks, $item.Length)
-  if (-not (Test-Path -LiteralPath $file)) {
+  $file = Join-Path $dir "pwsh-$Name.ps1"
+  if (-not (Test-Path -LiteralPath $file) -or [string](Get-Content -LiteralPath $file -TotalCount 1) -ne $key) {
     $text = & $cmd.Source @Arguments 2>$null | Out-String
     if ($LASTEXITCODE -ne 0 -or -not $text.Trim()) { return }
     New-Item -ItemType Directory -Path $dir -Force | Out-Null
-    Get-ChildItem -LiteralPath $dir -Filter "pwsh-$Name-*.ps1" -ErrorAction Ignore | Remove-Item -Force -ErrorAction Ignore
-    [System.IO.File]::WriteAllText($file, $text, [System.Text.UTF8Encoding]::new($true))   # a BOM: 5.1 reads it right
+    Get-ChildItem -LiteralPath $dir -Filter "pwsh-$Name-*.ps1" -ErrorAction Ignore | Remove-Item -Force -ErrorAction Ignore   # the old form
+    [System.IO.File]::WriteAllText($file, "$key`n$text", [System.Text.UTF8Encoding]::new($true))   # a BOM: 5.1 reads it right
   }
   $file
 }
