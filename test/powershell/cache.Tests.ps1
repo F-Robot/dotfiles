@@ -92,6 +92,20 @@ Describe "the start-code cache follows the program (macOS and Linux)" -Skip:($Is
       [System.DateTimeOffset]::new($when).ToUnixTimeSeconds())
   }
 
+  It 'through a LINK (as /opt/homebrew/bin reaches its Cellar): the key names the file the link reaches, and re-pointing the link with its own date kept makes the cache again' {
+    $L = Join-Path $T 'L'
+    New-Item -ItemType Directory -Path $L -Force | Out-Null
+    $link = Join-Path $L 'fake-tool'
+    & ln -s $C $link
+    $r = Invoke-Cache $L
+    $r.From | Should -Be $link                                      # the program runs by the name found on the PATH
+    $r.Key | Should -Match ('^# dotfiles-cache-key: ' + [regex]::Escape($C) + ' ')
+    & touch -h -r $link (Join-Path $T 'link-time')                  # keep the link's own date
+    & ln -sfn $B $link
+    & touch -h -r (Join-Path $T 'link-time') $link
+    (Invoke-Cache $L).Key | Should -Match ('^# dotfiles-cache-key: ' + [regex]::Escape($B) + ' ')
+  }
+
   It 'the SAME path and size, another date (a copy put back from elsewhere): the cache is made again' {
     (Get-Item -LiteralPath $A).LastWriteTimeUtc = (Get-Item -LiteralPath $A).LastWriteTimeUtc.AddDays(-3)
     (Invoke-Cache (Join-Path $T 'A')).Key | Should -Be ('# dotfiles-cache-key: {0} {1} {2}' -f $A, (Get-Item -LiteralPath $A).Length,
