@@ -27,17 +27,22 @@ DG="$REPO/config/git/delta.gitconfig"
 expect "delta's left column numbers the OLD file ({nm}) and its right column the new one ({np})" \
   'git config --file "$DG" --get delta.line-numbers-left-format | grep -q "{nm" && git config --file "$DG" --get delta.line-numbers-right-format | grep -q "{np"'
 
-# 4. zsh's start: node's version manager is never read at the start (a stand-in that costs 200 ms), and the start
-#    stays under the budget.
-mkdir -p "$AH/.nvm"
-printf '%s\n' 'sleep 0.2' ': >"$HOME/.nvm-was-read"' 'nvm() { :; }' >"$AH/.nvm/nvm.sh"
+# 4. zsh's start: node's version manager is not read at a warm start (a stand-in that costs 200 ms, sets NVM_BIN as
+#    nvm does, and leaves a mark when read), and the start stays under the budget. One start first may read it once,
+#    to make whatever it keeps; the five measured starts after it must not.
+mkdir -p "$AH/.nvm/alias" "$AH/.nvm/versions/node/v26.0.0/bin"
+printf '#!/bin/sh\necho v26.0.0\n' >"$AH/.nvm/versions/node/v26.0.0/bin/node"; chmod +x "$AH/.nvm/versions/node/v26.0.0/bin/node"
+printf 'v26.0.0\n' >"$AH/.nvm/alias/default"
+printf '%s\n' 'sleep 0.2' ': >"$HOME/.nvm-was-read"' 'NVM_BIN="$NVM_DIR/versions/node/v26.0.0/bin"; export NVM_BIN; PATH="$NVM_BIN:$PATH"' 'nvm() { :; }' >"$AH/.nvm/nvm.sh"
+env -i HOME="$AH" TERM=xterm-256color PATH="$BARE" DOTFILES_PERSON=1 zsh -i -c exit >/dev/null 2>&1
+rm -f "$AH/.nvm-was-read"
 starts=""
 for i in 1 2 3 4 5; do
   s="$( { TIMEFORMAT=%R; time env -i HOME="$AH" TERM=xterm-256color PATH="$BARE" DOTFILES_PERSON=1 zsh -i -c exit >/dev/null 2>&1; } 2>&1 )"
   starts="$starts $(printf '%s' "$s" | awk '{printf "%d", $1 * 1000}')"
 done
 START_MS="$(printf '%s\n' $starts | sort -n | sed -n '3p')"
-expect "zsh starts without reading nvm (a stand-in nvm.sh that costs 200 ms), in under 150 ms (median of five: ${START_MS} ms)" \
+expect "a warm zsh start reads no nvm (a stand-in nvm.sh that costs 200 ms), in under 150 ms (median of five: ${START_MS} ms)" \
   '[ ! -e "$AH/.nvm-was-read" ] && [ "$START_MS" -lt 150 ]'
 
 # 5. A shell an AI agent starts (CLAUDECODE=1), even with a terminal, gets none of a person's command-changing
