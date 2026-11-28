@@ -34,7 +34,12 @@ emulate -R zsh
 setopt extended_glob nounset
 SELF="${0:A}"
 STATE_ROOT="${XDG_STATE_HOME:-$HOME/.local/state}/team"
-CACHE="${XDG_CACHE_HOME:-$HOME/.cache}"
+# The windows' sockets: the user's own runtime folder when the system gives one (XDG_RUNTIME_DIR, mode 700), else
+# /tmp/team-<uid>, made with mode 700 as tmux does with its own. A short folder on purpose: a socket's whole path
+# must fit the system's limit (104 bytes on macOS, 108 on Linux, the last byte counted). kitty ignores a longer one,
+# and a home folder's cache can be that long.
+SOCKET_DIR="${XDG_RUNTIME_DIR:-/tmp/team-$UID}"
+SOCKET_MAX=107; [[ $OSTYPE == darwin* ]] && SOCKET_MAX=103
 
 die() { print -u2 -- "team: $*"; exit 1 }
 
@@ -68,7 +73,12 @@ EOF
 }
 
 valid_name() { [[ $1 == [a-z0-9][a-z0-9-]# ]] }
-socket_of() { print -r -- "$CACHE/kitty-team-$1.sock" }
+socket_of() { print -r -- "$SOCKET_DIR/kitty-team-$1.sock" }
+socket_dir_ready() {   # made with mode 700 when missing; refused when it is a link, not the user's own, or open to others
+  [[ -e $SOCKET_DIR ]] || command mkdir -p -m 700 "$SOCKET_DIR" || die "the folder for the windows' sockets cannot be made: $SOCKET_DIR"
+  [[ -d $SOCKET_DIR && ! -L $SOCKET_DIR && -O $SOCKET_DIR ]] || die "the folder for the windows' sockets is not this user's own folder: $SOCKET_DIR"
+  [[ "$(command ls -ld "$SOCKET_DIR" | command cut -c1-10)" == drwx------ ]] || die "the folder for the windows' sockets is open to other users (it must be mode 700): $SOCKET_DIR"
+}
 is_open() {      # $1: team. True if its window answers on its socket, to the team's password.
   local s; s="$(socket_of $1)"
   [[ -S $s || -n "${TEAM_KITTEN:-}" ]] && rc $1 ls >/dev/null 2>&1
@@ -180,6 +190,8 @@ cmd_up() {
   local name="${1:-}" folder="" template="" dir s k cols n i c idx row col rows_in_col bias
   [[ -n $name ]] || die "say: team up <name> <folder>"
   valid_name $name || die "a team's name is small letters, digits and -: $name"
+  s="$(socket_of $name)"
+  (( ${#s} <= SOCKET_MAX )) || die "the window's socket path would be too long for this system (${#s} characters, at most $SOCKET_MAX): $s; choose a shorter team name, or set XDG_RUNTIME_DIR to a shorter folder."
   shift
   while (( $# )); do
     case $1 in
@@ -220,7 +232,7 @@ cmd_up() {
   k="$(kitten_cmd)" || die "kitty's kitten is not found (install kitty first)"
   s="$(socket_of $name)"
   if is_open $name; then die "the window of team $name is already open (socket $s). Close it first, or: team down $name"; fi
-  command mkdir -p "$CACHE"; [[ -e $s ]] && command rm -f "$s"
+  socket_dir_ready; [[ -e $s ]] && command rm -f "$s"
   ensure_password "$dir"
   [[ -e $dir/public-key ]] && command rm -f "$dir/public-key"   # the old window's key; the new one writes its own
 
