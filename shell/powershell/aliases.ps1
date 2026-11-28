@@ -62,11 +62,11 @@ $dotfilesAliases = @(
   @{ Name = 'la'; Run = @('lsd -a', 'ls -a') }
   @{ Name = 'lla'; Run = @('lsd -la', 'ls -la') }
 
-  # pm2
-  @{ Name = 'pg'; Run = 'pm2 log' }
-  @{ Name = 'pl'; Run = 'pm2 list' }
-  @{ Name = 'pd'; Run = 'pm2 delete' }
-  @{ Name = 'pr'; Run = 'pm2 restart' }
+  # pm2, where it is installed
+  @{ Name = 'pg'; Run = 'pm2 log'; Need = 'pm2' }
+  @{ Name = 'pl'; Run = 'pm2 list'; Need = 'pm2' }
+  @{ Name = 'pd'; Run = 'pm2 delete'; Need = 'pm2' }
+  @{ Name = 'pr'; Run = 'pm2 restart'; Need = 'pm2' }
 
   # npm
   @{ Name = 'ns'; Run = 'npm start' }
