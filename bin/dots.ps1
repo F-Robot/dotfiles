@@ -66,7 +66,7 @@ function Update {
   foreach ($r in $rows | Where-Object { $_.Windows -like 'psmodule:*' }) {
     $m = ($r.Windows.Substring(9) -split '@')[0]
     if (Get-Module -ListAvailable -Name $m) {
-      if (Have 'Update-PSResource') { Step "the module $m" ([scriptblock]::Create("Update-PSResource -Name $m -Scope CurrentUser")) }
+      if (Have 'Update-PSResource') { Step "the module $m" ([scriptblock]::Create("Update-PSResource -Name $m -Repository PSGallery -Scope CurrentUser")) }
       else { Step "the module $m" ([scriptblock]::Create("Update-Module -Name $m")) }
     }
   }

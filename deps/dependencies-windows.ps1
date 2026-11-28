@@ -153,7 +153,8 @@ function InstallPsModule([string]$spec) {
   $name = $spec; $min = ''
   if ($spec -like '*@*') { $name, $min = $spec -split '@', 2 }
   if (Have 'Install-PSResource') {
-    if ($min) { Install-PSResource -Name $name -Version "[$min,)" -Scope CurrentUser -TrustRepository } else { Install-PSResource -Name $name -Scope CurrentUser -TrustRepository }
+    # -Repository PSGallery: a fresh pwsh asks Microsoft's artifact registry first, which answers a range with Not Found.
+    if ($min) { Install-PSResource -Name $name -Version "[$min,)" -Repository PSGallery -Scope CurrentUser -TrustRepository } else { Install-PSResource -Name $name -Repository PSGallery -Scope CurrentUser -TrustRepository }
   } elseif ($name -eq 'Pester') {
     # Windows ships an old Pester signed by another publisher: Pester's own page says to skip that check.
     Install-Module -Name $name -MinimumVersion $min -Scope CurrentUser -SkipPublisherCheck

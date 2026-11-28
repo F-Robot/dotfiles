@@ -13,6 +13,9 @@
 set -u
 HERE="${0:A:h}"
 ORIG_PATH=$PATH      # the person's own PATH, before this script puts Homebrew's first: what answers in their shell
+# Where the installers of uv and the assistant's CLI put them. On a bare Mac (no dotfiles shell yet) it is not on the
+# PATH, and a tool would be installed but not found: it goes at the END, so Homebrew's copies still answer first.
+case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) PATH="$PATH:$HOME/.local/bin" ;; esac
 LIST="${DEPS_LIST:-$HERE/list.tsv}"
 CHECK=0; OPTIONAL=0; ONLY=""
 while (( $# )); do
@@ -153,6 +156,8 @@ special_msodbcsql() {
   # documented way trusts the one formula needed, never the whole tap; the person says yes to it. Homebrew then
   # shows Microsoft's licence and asks the person again: it is never accepted for them.
   local answer
+  # Its yes is a person's, at a terminal: with none (a run over ssh or from a script), it is left for a person.
+  if ! { : <"${DEPS_TTY:-/dev/tty}" } 2>/dev/null; then return 3; fi
   say "    Microsoft's ODBC driver comes from Microsoft's own Homebrew tap, which Homebrew loads only once you trust it."
   say "    This trusts that one formula, microsoft/mssql-release/msodbcsql18, not the whole tap."
   printf '    Type yes to trust it and install the driver (Homebrew then shows Microsoft'"'"'s licence and asks you): '
@@ -184,8 +189,10 @@ install_psmodule() {
   local m=${1%%@*} v=""
   [[ $1 == *@* ]] && v=${1#*@}
   have pwsh || { say "    pwsh is not there yet: the powershell row must succeed first"; return 1 }
-  if [[ -n $v ]]; then pwsh -NoProfile -Command "Install-PSResource -Name '$m' -Version '[$v,)' -Scope CurrentUser -TrustRepository"
-  else pwsh -NoProfile -Command "Install-PSResource -Name '$m' -Scope CurrentUser -TrustRepository"; fi
+  # -Repository PSGallery: a fresh pwsh asks Microsoft's artifact registry first (its priority 40, the Gallery's 50),
+  # which answers a version range with "Not Found".
+  if [[ -n $v ]]; then pwsh -NoProfile -Command "Install-PSResource -Name '$m' -Version '[$v,)' -Repository PSGallery -Scope CurrentUser -TrustRepository"
+  else pwsh -NoProfile -Command "Install-PSResource -Name '$m' -Repository PSGallery -Scope CurrentUser -TrustRepository"; fi
 }
 
 # driver_openssl <check|offer>: Microsoft's SQL Server driver loads OpenSSL (1.0 to 3) from Homebrew's unversioned
@@ -253,7 +260,7 @@ install_row() {   # $1: the macos field
 
 load_brew || true
 load_node
-missing=0; installed=0; failed=0; there=0; skipped=0; DRIVER_ROW=0
+missing=0; installed=0; failed=0; there=0; skipped=0; DRIVER_ROW=0; needs=0
 needs_brew=0
 typeset -a rows
 rows=("${(@f)$(grep -v -E '^[[:space:]]*(#|$)' "$LIST")}")
@@ -302,7 +309,10 @@ for row in $rows; do
     continue
   fi
   say "== $name ($how)"
-  if install_row "$how" && { hash -r; load_brew; present "$check" }; then installed=$((installed+1)); say "   installed: $name"
+  install_row "$how"; rc=$?
+  if (( rc == 3 )); then
+    needs=$((needs+1)); say "   needs a person: run zsh ${0:A} --only $group in a terminal (it asks there)"
+  elif (( rc == 0 )) && { hash -r; load_brew; present "$check" }; then installed=$((installed+1)); say "   installed: $name"
   else failed=$((failed+1)); say "   NOT installed: $name"; fi
 done
 
@@ -312,5 +322,5 @@ if (( CHECK )); then
   (( missing == 0 )); exit
 fi
 if (( DRIVER_ROW )); then driver_openssl offer || failed=$((failed+1)); fi
-say "SUMMARY: $there were there, $installed installed, $failed not installed, $skipped optional left out."
+say "SUMMARY: $there were there, $installed installed, $failed not installed, $skipped optional left out.$( (( needs )) && print -n " $needs need a person: run this script in a terminal.")"
 (( failed == 0 ))

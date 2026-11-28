@@ -219,6 +219,8 @@ special_bun() {
 }
 special_msodbcsql() {
   local answer
+  # Its yes is a person's, at a terminal: with none (a run over ssh or from a script), it is left for a person.
+  if ! { : <"${DEPS_TTY:-/dev/tty}"; } 2>/dev/null; then return 3; fi
   say "    Microsoft's ODBC driver 18 has a licence: https://aka.ms/odbc18eula"
   printf '    Do you accept it? Type yes to install the driver: '
   read -r answer <"${DEPS_TTY:-/dev/tty}" || answer=""
@@ -365,8 +367,10 @@ install_psmodule() {
   local m="${1%%@*}" v=""
   case "$1" in *@*) v="${1#*@}" ;; esac
   have pwsh || { say "    pwsh is not there yet: the powershell row must succeed first"; return 1; }
-  if [ -n "$v" ]; then pwsh -NoProfile -Command "Install-PSResource -Name '$m' -Version '[$v,)' -Scope CurrentUser -TrustRepository"
-  else pwsh -NoProfile -Command "Install-PSResource -Name '$m' -Scope CurrentUser -TrustRepository"; fi
+  # -Repository PSGallery: a fresh pwsh asks Microsoft's artifact registry first, which answers a version range
+  # with "Not Found".
+  if [ -n "$v" ]; then pwsh -NoProfile -Command "Install-PSResource -Name '$m' -Version '[$v,)' -Repository PSGallery -Scope CurrentUser -TrustRepository"
+  else pwsh -NoProfile -Command "Install-PSResource -Name '$m' -Repository PSGallery -Scope CurrentUser -TrustRepository"; fi
 }
 
 install_row() {   # $1: the debian field
@@ -386,7 +390,7 @@ install_row() {   # $1: the debian field
 }
 
 load_node
-missing=0; installed=0; failed=0; there=0; skipped=0
+missing=0; installed=0; failed=0; there=0; skipped=0; needs=0
 PIN=""
 while IFS=$'\t' read -r name group check _mac how _win PIN need why extra; do
   case "$name" in ''|\#*) continue ;; esac
@@ -417,7 +421,9 @@ while IFS=$'\t' read -r name group check _mac how _win PIN need why extra; do
     continue
   fi
   say "== $name ($how)"
-  if install_row "$how" </dev/null && { hash -r; present "$check"; }; then installed=$((installed+1)); say "   installed: $name"
+  install_row "$how" </dev/null; rc=$?
+  if [ "$rc" = 3 ]; then needs=$((needs+1)); say "   needs a person: run bash $HERE/dependencies-debian.bash --only $group in a terminal (it asks there)"
+  elif [ "$rc" = 0 ] && { hash -r; present "$check"; }; then installed=$((installed+1)); say "   installed: $name"
   else failed=$((failed+1)); say "   NOT installed: $name"; fi
 done <"$LIST"
 
@@ -425,5 +431,5 @@ if [ "$CHECK" = 1 ]; then
   say "SUMMARY (check): $there there ($ELSEWHERE from elsewhere), $missing missing, $skipped optional and missing. Nothing was installed."
   [ "$missing" = 0 ]; exit
 fi
-say "SUMMARY: $there were there, $installed installed, $failed not installed, $skipped optional left out."
+say "SUMMARY: $there were there, $installed installed, $failed not installed, $skipped optional left out.$(if [ "$needs" -gt 0 ]; then printf ' %s need a person: run this script in a terminal.' "$needs"; fi)"
 [ "$failed" = 0 ]
