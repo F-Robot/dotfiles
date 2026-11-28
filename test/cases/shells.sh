@@ -16,7 +16,7 @@ if [ "$(type -t expect 2>/dev/null)" != function ]; then          # run alone: t
   _shells_alone=1
 fi
 
-CASE_EXPECT=61
+CASE_EXPECT=63
 
 # ---- the made-up home and its tools ----
 SH="$T/home-shells"; SB="$SH/fakebin"
@@ -191,6 +191,18 @@ if [ -n "$NB" ]; then
 else
   pass "shift+tab: a bash 5 binds Tab to menu-complete and shift+tab to menu-complete-backward (SKIPPED: no bash 5 here)"
 fi
+
+# ---- L: local.sh's aliases are a person's: a shell that is not one drops every alias after reading it ----
+# local.sh is read by every shell (its exports may hold a token a tool an agent runs needs), but an alias changes what
+# an agent's command means. A made-up copy of the shell files with its own local.sh: this repository's own local.sh,
+# where there is one, is never read by these checks.
+LC="$T/local-copy"; mkdir -p "$LC"; cp -R "$REPO/shell" "$LC/shell"
+printf "alias fromlocal='echo local'\nexport FROM_LOCAL_SH=yes\n" >"$LC/local.sh"; chmod 600 "$LC/local.sh"
+mkdir -p "$SH/zdot-local"
+printf 'source "%s/shell/zsh/zshenv"\n' "$LC" >"$SH/zdot-local/.zshenv"; printf 'source "%s/shell/zsh/zshrc"\n' "$LC" >"$SH/zdot-local/.zshrc"
+l_env() { env -i HOME="$SH" TERM=xterm-256color PATH="$FP" DOTFILES_NO_BREW=1 ZDOTDIR="$SH/zdot-local" "$@" 2>/dev/null | tr '\n' ' '; }
+expect "L: an agent's zsh and bash (no terminal) keep no alias from local.sh, and keep its exports" '[ "$(l_env zsh -i -c "alias | grep -c .; print -r -- \$FROM_LOCAL_SH")" = "0 yes " ] && [ "$(l_env /bin/bash --rcfile "$LC/shell/bash/bashrc" -i -c "alias | grep -c .; echo \$FROM_LOCAL_SH")" = "0 yes " ]'
+expect "L: a person's zsh and bash keep local.sh's alias" '[ "$(l_env DOTFILES_PERSON=1 zsh -i -c "alias fromlocal")" = "fromlocal='"'"'echo local'"'"' " ] && [ "$(l_env DOTFILES_PERSON=1 /bin/bash --rcfile "$LC/shell/bash/bashrc" -i -c "alias fromlocal")" = "alias fromlocal='"'"'echo local'"'"' " ]'
 
 # ---- N: one node folder on the PATH, whatever nvm itself or a parent shell left there ----
 # `nvm install` and `nvm use` put their own node folder on the PATH; a shell started from another inherits its. When a
