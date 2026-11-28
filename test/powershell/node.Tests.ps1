@@ -35,9 +35,10 @@ BeforeAll {
   # Invoke-Node: a new pwsh starts in $Folder, reads the profile, runs $Then, and prints the PATH's node folders
   # (in order) and NVM_BIN as JSON. Its other output is returned too.
   function Invoke-Node {
-    param([string]$Folder, [switch]$Person, [string]$Then = '', [string]$NvmDir = $Nvm, [string]$Cache = (Join-Path $H 'cache'))
-    $set = @{ HOME = $H; USERPROFILE = $H; NVM_DIR = $NvmDir; XDG_CONFIG_HOME = (Join-Path $H '.config')
-      XDG_DATA_HOME = (Join-Path $H 'data'); XDG_CACHE_HOME = $Cache; XDG_STATE_HOME = (Join-Path $H 'state')
+    param([string]$Folder, [switch]$Person, [string]$Then = '', [string]$HomeDir = $H, [string]$Cache = (Join-Path $H 'cache'))
+    # NVM_DIR is the home's .nvm, as env.ps1 (like env.sh) sets it: another nvm is another home
+    $set = @{ HOME = $HomeDir; USERPROFILE = $HomeDir; NVM_DIR = (Join-Path $HomeDir '.nvm'); XDG_CONFIG_HOME = (Join-Path $HomeDir '.config')
+      XDG_DATA_HOME = (Join-Path $HomeDir 'data'); XDG_CACHE_HOME = $Cache; XDG_STATE_HOME = (Join-Path $HomeDir 'state')
       DOTFILES_PERSON = $(if ($Person) { '1' } else { $null }); CLAUDECODE = $(if ($Person) { $null } else { '1' })
       PATH = '/usr/bin:/bin:/usr/sbin:/sbin' }
     $saved = @{}
@@ -111,11 +112,12 @@ Describe 'a .nvmrc chooses the node (macOS and Linux)' -Skip:($IsWindows) {
   }
 
   It 'a default naming a version that is not installed puts NO node on the PATH (never the newest instead)' {
-    $other = Join-Path $T 'nvm-other'
+    $otherHome = Join-Path $T 'home-other'
+    $other = Join-Path $otherHome '.nvm'
     New-Item -ItemType Directory -Path ([System.IO.Path]::Combine($other, 'versions', 'node', 'v20.0.0', 'bin')), ([System.IO.Path]::Combine($other, 'alias')) -Force | Out-Null
     Set-Content -LiteralPath ([System.IO.Path]::Combine($other, 'versions', 'node', 'v20.0.0', 'bin', 'node')) -Value '#!/bin/sh'
     Set-Content -LiteralPath ([System.IO.Path]::Combine($other, 'alias', 'default')) -Value '18'
-    $r = Invoke-Node (Join-Path $P 'other') -NvmDir $other -Cache (Join-Path $T 'cache-c')
+    $r = Invoke-Node (Join-Path $P 'other') -HomeDir $otherHome -Cache (Join-Path $T 'cache-c')
     $r.Result.Nodes | Should -BeNullOrEmpty
   }
 
