@@ -41,4 +41,4 @@ mkdir -p "$DIR" || { echo "FAILED kitty's icon: cannot make $DIR" >&2; exit 1; }
 if ! { cp "$SRC" "$DEST.new" && mv -f "$DEST.new" "$DEST"; }; then
   rm -f "$DEST.new"; echo "FAILED kitty's icon: cannot write $DEST" >&2; exit 1
 fi
-echo "copied $SRC to $DEST (a new kitty window shows it)"
+echo "copied $SRC to $DEST (kitty shows it at its next start)"
