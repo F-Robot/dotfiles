@@ -106,7 +106,7 @@ if [ ! -e "$REPO/zz-left-over-by-the-test" ]; then
   : >"$REPO/zz-left-over-by-the-test"; lnk --home "$H3" --check >"$T/leftover.out" 2>&1; rm -f "$REPO/zz-left-over-by-the-test"
 fi
 expect "install/link names a file that lies in the repository's folder and git does not track" 'has "^NOTE   zz-left-over-by-the-test lies in the repository.s folder and git does not track it" "$T/leftover.out"'
-expect "kitty reads the splits layout the launcher needs, and its ten include files are there" 'has "^enabled_layouts splits,stack" "$REPO/config/kitty/config/window.conf" && [ "$(grep -c "^include " "$REPO/config/kitty/kitty.conf")" = 10 ] && for i in $(sed -n "s#^include \./##p" "$REPO/config/kitty/kitty.conf"); do [ -f "$REPO/config/kitty/$i" ] || exit 1; done'
+expect "kitty reads the splits layout the launcher needs, and its ten include files are there" 'has "^enabled_layouts splits,stack" "$REPO/config/kitty/config/window.conf" && [ "$(grep -c "^include " "$REPO/config/kitty/kitty.conf")" = 10 ] && ( for i in $(sed -n "s#^include \./##p" "$REPO/config/kitty/kitty.conf"); do [ -f "$REPO/config/kitty/$i" ] || exit 1; done )'
 
 # ---- 3. both shells start clean ----
 # DOTFILES_PERSON=1: these shells stand for a PERSON at a terminal (they have none here), so they get what a person
