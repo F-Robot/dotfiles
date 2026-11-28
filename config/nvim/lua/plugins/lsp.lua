@@ -26,7 +26,7 @@ return {
               "!Or mapping",
               "!Or sequence",
               "!FindInMap scalar",
-              "!FindInMap mappping",
+              "!FindInMap mapping",
               "!FindInMap sequence",
               "!Base64 scalar",
               "!Base64 mapping",
