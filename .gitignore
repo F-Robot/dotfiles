@@ -4,3 +4,6 @@ node_modules/
 /local.sh
 /local.ps1
 /config/git/local.gitconfig
+
+# The public rule test reads this person's and his projects' words from here: never in git.
+/test/words.local
