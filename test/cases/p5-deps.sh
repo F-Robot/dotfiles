@@ -2,7 +2,7 @@
 # test/run.sh, which gives it expect, has, lnk, snapshot, REPO, T, H and BARE. Every check runs in made-up home
 # folders, with fake package managers where one is called: nothing is installed and nothing is fetched.
 
-CASE_EXPECT=64
+CASE_EXPECT=65
 
 # ---- an --undo that cannot finish keeps its record, says FAILED, ends non-zero; the next --undo finishes it ----
 H8="$T/home8"; mkdir -p "$H8/.config/kitty"; echo old >"$H8/.config/kitty/kitty.conf"; echo "export MINE=1" >"$H8/.zshrc"
@@ -256,3 +256,6 @@ expect "dots doctor says which gs answers, its version, and the gs before Homebr
 printf 'ghostscript\teditor\tgs>=10.08.0|gswin64c\tbrew:ghostscript\tapt:ghostscript\tscoop:ghostscript\t-\trequired\ta test row\n' >"$D19/list-deb.tsv"
 env -i HOME="$D19/home" PATH="$D19/hand:$BARE" DEPS_TEST=1 DEPS_LIST="$D19/list-deb.tsv" /bin/bash "$REPO/deps/dependencies-debian.bash" --check >"$D19/deb.out" 2>&1; r19=$?
 expect "on Debian an apt row below its floor is said (apt has no newer one) and does not fail the check" '[ "$r19" = 0 ] && has "^OLD       ghostscript  10\.06\.0, 10\.08\.0 or later wanted .*apt has no newer" "$D19/deb.out"'
+
+# ---- after installing a node beside the default, the scripts go back to the default: npm rows land in it ----
+expect "after the 24 is installed beside it, both POSIX scripts go back to the default node before the rows after it" 'awk "/^nvm install v24.22.3\$/{b=1; next} b && /^nvm use default\$/{ok=1} END{exit !ok}" "$D15/nvm-mac.log" && awk "/^nvm install v24.22.3\$/{b=1; next} b && /^nvm use default\$/{ok=1} END{exit !ok}" "$D15/nvm.log"'
