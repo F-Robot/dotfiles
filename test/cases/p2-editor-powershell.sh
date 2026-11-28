@@ -87,7 +87,7 @@ p2_psfzf="$(p2_line_of "Import-Module -Name PSFzf" "$p2_ps/tools.ps1")"
 expect "PowerShell: ctrl-r has ONE owner: atuin's start code loads first, and PSFzf takes ctrl-r only when it did not" \
   '[ -n "$p2_atuin" ] && [ -n "$p2_psfzf" ] && [ "$p2_atuin" -lt "$p2_psfzf" ] && has "if \(\\\$dotfilesAtuin\) \{ Set-PsFzfOption -PSReadlineChordProvider .Ctrl\+t. \}" "$p2_ps/tools.ps1"'
 expect "PowerShell: a .nvmrc chooses the node at every start, and again on each change of folder in a person's shell only (the Pester tests run it)" \
-  'has "^function global:Update-DotfilesNode" "$p2_ps/path.ps1" && has "^Update-DotfilesNode" "$p2_ps/path.ps1" && has "LocationChangedAction" "$p2_ps/path.ps1" && awk "/^if \\(\\\$DOTFILES_IS_PERSON\\) \\{/{p=1} p&&/LocationChangedAction/{f=1} END{exit !f}" "$p2_ps/path.ps1" && [ -f "$REPO/test/powershell/node.Tests.ps1" ]'
+  'has "^function global:Update-DotfilesNode" "$p2_ps/path.ps1" && has "^[[:space:]]*Update-DotfilesNode$" "$p2_ps/path.ps1" && has "LocationChangedAction" "$p2_ps/path.ps1" && awk "/^[[:space:]]*if \\(\\\$DOTFILES_IS_PERSON\\) \\{/{p=1} p&&/LocationChangedAction/{f=1} END{exit !f}" "$p2_ps/path.ps1" && [ -f "$REPO/test/powershell/node.Tests.ps1" ]'
 p2_pester="PowerShell: the Pester tests of test/powershell pass"
 if ! command -v pwsh >/dev/null 2>&1; then
   p2_pester="$p2_pester (SKIPPED: pwsh is not installed here)"; p2_pester_run=skip
