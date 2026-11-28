@@ -2,7 +2,7 @@
 # test/run.sh, which gives it expect, has, lnk, snapshot, REPO, T, H and BARE. Every check runs in made-up home
 # folders, with fake package managers where one is called: nothing is installed and nothing is fetched.
 
-CASE_EXPECT=74
+CASE_EXPECT=75
 
 # ---- an --undo that cannot finish keeps its record, says FAILED, ends non-zero; the next --undo finishes it ----
 H8="$T/home8"; mkdir -p "$H8/.config/kitty"; echo old >"$H8/.config/kitty/kitty.conf"; echo "export MINE=1" >"$H8/.zshrc"
@@ -325,6 +325,14 @@ printf '#!/bin/sh\nmkdir -p "$HOME/.local/bin"; printf "#!/bin/sh\\n" >"$HOME/.l
   printf 'claude\twork\tclaude\tspecial:claude\tspecial:claude\tspecial:claude\t2.1.332\trequired\ta test row\n'; } >"$D23/list.tsv"
 env -i HOME="$D23/home" PATH="$D23/fake:$BARE" DEPS_TEST=1 DEPS_NO_BREW=1 DEPS_LIST="$D23/list.tsv" zsh "$REPO/deps/dependencies-macos.zsh" >"$D23/mac.out" 2>&1
 expect "on a bare Mac (no ~/.local/bin on the PATH), uv, pre-commit behind it, and the assistant's CLI are found after their installers ran" 'has "installed: uv" "$D23/mac.out" && has "installed: pre-commit" "$D23/mac.out" && has "installed: claude" "$D23/mac.out" && ! has "NOT installed" "$D23/mac.out"'
+# ---- ~/.local/bin goes at the END of the script's PATH: a made-up tool in both it and Homebrew's folder (already on
+# the person's PATH) answers from Homebrew's, not from ~/.local/bin ----
+mkdir -p "$D23/both/prefix/bin" "$D23/both/home/.local/bin"
+printf '#!/bin/sh\n' >"$D23/both/prefix/bin/probe"; printf '#!/bin/sh\n' >"$D23/both/home/.local/bin/probe"
+chmod +x "$D23/both/prefix/bin/probe" "$D23/both/home/.local/bin/probe"
+printf 'probe\twork\tprobe\tbrew:probe\tapt:probe\tscoop:probe\t-\trequired\ta test row\n' >"$D23/both.tsv"
+env -i HOME="$D23/both/home" PATH="$D23/both/prefix/bin:$BARE" HOMEBREW_PREFIX="$D23/both/prefix" DEPS_TEST=1 DEPS_NO_BREW=1 DEPS_LIST="$D23/both.tsv" zsh "$REPO/deps/dependencies-macos.zsh" --check >"$D23/both.out" 2>&1
+expect "a tool in both ~/.local/bin and Homebrew's folder is Homebrew's copy: ~/.local/bin is added at the end of the PATH" 'has "^ok        probe .*(brew)" "$D23/both.out" && ! has "by-hand" "$D23/both.out"'
 # ---- the SQL Server driver needs a person at a terminal: with none, the summary says so, not "NOT installed" ----
 printf 'sql server driver\twork\todbc:No Such Driver 99\tspecial:msodbcsql\tspecial:msodbcsql\twinget:Microsoft.msodbcsql.18\t-\trequired\ta test row\n' >"$D23/driver.tsv"
 env -i HOME="$D23/home" PATH="$D23/fake:$BARE" DEPS_TEST=1 DEPS_NO_BREW=1 DEPS_LIST="$D23/driver.tsv" DEPS_TTY="$D23/no-terminal-here/tty" zsh "$REPO/deps/dependencies-macos.zsh" >"$D23/drv-mac.out" 2>&1
