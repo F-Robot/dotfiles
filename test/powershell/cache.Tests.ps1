@@ -56,8 +56,12 @@ if ($file) { . $file }
 AfterAll { Remove-Item -LiteralPath $T -Recurse -Force -ErrorAction Ignore }
 
 Describe "the start-code cache follows the program (macOS and Linux)" -Skip:($IsWindows) {
-  It 'the first start writes ONE file whose first line is the key: the resolved path, the size, the date' {
+  It 'the first start writes ONE file whose first line is the key: the resolved path, the size, the date; a file of the older form goes' {
+    $old = [System.IO.Path]::Combine($H, 'cache', 'dotfiles', 'pwsh-fake-639027192550000000-8720944.ps1')   # size and date in its name
+    New-Item -ItemType Directory -Path (Split-Path -Parent $old) -Force | Out-Null
+    Set-Content -LiteralPath $old -Value "`$env:FAKE_FROM = 'the older form'"
     $r = Invoke-Cache (Join-Path $T 'A')
+    $r.Files | Should -Be @('pwsh-fake.ps1')
     $r.From | Should -Be $A
     $r.Files.Count | Should -Be 1
     $r.Key | Should -Be ('# dotfiles-cache-key: {0} {1} {2}' -f $A, (Get-Item -LiteralPath $A).Length,
@@ -78,5 +82,19 @@ Describe "the start-code cache follows the program (macOS and Linux)" -Skip:($Is
 
   It 'back to the first place: the cache follows it back' {
     (Invoke-Cache (Join-Path $T 'A')).From | Should -Be $A
+  }
+
+  It 'the SAME path, a new size with the date kept (an upgrade in place): the cache is made again' {
+    $when = (Get-Item -LiteralPath $A).LastWriteTimeUtc
+    [System.IO.File]::AppendAllText($A, "# a longer copy`n")
+    (Get-Item -LiteralPath $A).LastWriteTimeUtc = $when
+    (Invoke-Cache (Join-Path $T 'A')).Key | Should -Be ('# dotfiles-cache-key: {0} {1} {2}' -f $A, (Get-Item -LiteralPath $A).Length,
+      [System.DateTimeOffset]::new($when).ToUnixTimeSeconds())
+  }
+
+  It 'the SAME path and size, another date (a copy put back from elsewhere): the cache is made again' {
+    (Get-Item -LiteralPath $A).LastWriteTimeUtc = (Get-Item -LiteralPath $A).LastWriteTimeUtc.AddDays(-3)
+    (Invoke-Cache (Join-Path $T 'A')).Key | Should -Be ('# dotfiles-cache-key: {0} {1} {2}' -f $A, (Get-Item -LiteralPath $A).Length,
+      [System.DateTimeOffset]::new((Get-Item -LiteralPath $A).LastWriteTimeUtc).ToUnixTimeSeconds())
   }
 }
