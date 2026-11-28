@@ -241,5 +241,5 @@ env -i HOME="$D18/home" PATH="$D18/fake:$BARE" DEPS_TEST=1 DEPS_ARCH=x86_64 DEPS
 expect "Debian's aws comes from Amazon's own v2 installer at the row's pin, into ~/.local without sudo" 'has "^https://awscli.amazonaws.com/awscli-exe-linux-x86_64-2.42.5.zip$" "$D18/curl.log" && has "^install -i $D18/home/.local/aws-cli -b $D18/home/.local/bin" "$D18/install.log" && has "installed: awscli" "$D18/out"'
 expect "the Windows script finds an app by its winget id, and takes the desktop group's optional rows with -Only desktop" 'has "winget list --exact --id" "$W" && has "desktop" "$W"'
 
-# ---- Pester: a floor, not an exact pin: the oldest version proven to run the PowerShell tests (the hosted run's) ----
+# ---- Pester: a floor, not an exact pin: 5.7.1, the hosted run's pin (6.2.0 is the version proven on a Mac) ----
 expect "the pester row asks for Pester 5.7.1 or later in its check and its three ways" 'awk -F"\t" "\$1==\"pester\" {f=1; ok=(\$3==\"psmodule:Pester@5.7.1\" && \$4==\"psmodule:Pester@5.7.1\" && \$5==\"psmodule:Pester@5.7.1\" && \$6==\"psmodule:Pester@5.7.1\")} END{exit !(f && ok)}" "$REPO/deps/list.tsv"'

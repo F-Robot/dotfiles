@@ -79,7 +79,7 @@ tectonic	editor	tectonic|pdflatex	brew:tectonic	-	scoop:tectonic	-	optional	heal
 shellcheck	editor	shellcheck	brew:shellcheck	apt:shellcheck	winget:koalaman.shellcheck	-	required	this repository's scripts, checked (test/run.sh runs it when it is there); the editor's shell server uses it
 shfmt	editor	shfmt	brew:shfmt	apt:shfmt	winget:mvdan.shfmt	-	required	the shell scripts' formatter
 stylua	editor	stylua	brew:stylua	special:stylua	winget:JohnnyMorganz.StyLua	v2.6.0	required	the Lua formatter of config/nvim (stylua.toml); apt has none
-pester	editor	psmodule:Pester@5.7.1	psmodule:Pester@5.7.1	psmodule:Pester@5.7.1	psmodule:Pester@5.7.1	-	optional	the PowerShell tests (test/powershell): Pester 5.7.1 or later, the oldest proven to run them (Pester 6 runs them too)
+pester	editor	psmodule:Pester@5.7.1	psmodule:Pester@5.7.1	psmodule:Pester@5.7.1	psmodule:Pester@5.7.1	-	optional	the PowerShell tests (test/powershell): Pester 5.7.1 or later (the hosted run's pin); 6.2.0 is the version proven on a Mac
 
 # ---- apps: the terminals, the editor, the font (install/terminal-and-editor installs this group and links the configs) ----
 kitty	apps	kitty>=0.36.0|path:/Applications/kitty.app|path:.local/kitty.app/bin/kitty	cask:kitty	special:kitty	-	v0.51.1	required	the terminal of config/kitty (0.36.0 or later: its font line), Homebrew's own on macOS so its updates reach it
