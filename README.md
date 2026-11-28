@@ -163,6 +163,10 @@ answered for you.
    git clone <the repository's address> ~/.dotfiles
    ```
 
+   Coming from another machine that ran these files: bring that machine's two untracked files NOW, before any
+   other step writes those names, into the same places in the new clone, `~/.dotfiles/local.sh` and
+   `~/.dotfiles/config/git/local.gitconfig`, and give both mode 600 (`chmod 600 <file>`). Then skip step 5.
+
 3. See what the machine lacks, then install it. Homebrew comes first, by its own installer, which asks for your
    password; Microsoft's SQL Server driver asks you to accept its licence. Without a flag every REQUIRED row of
    `deps/list.tsv` is installed (the terminal, the editor and the font among them, and both nodes);
@@ -182,13 +186,14 @@ answered for you.
    ~/.dotfiles/install/terminal-and-editor
    ```
 
-5. This machine's own lines.
+5. This machine's own lines (a machine set up from another one has them already: see step 2).
 
    ```
    cp ~/.dotfiles/shell/local.example.sh ~/.dotfiles/local.sh
    chmod 600 ~/.dotfiles/local.sh
    git config --file ~/.dotfiles/config/git/local.gitconfig user.name "Your Name"
    git config --file ~/.dotfiles/config/git/local.gitconfig user.email "you@your-mail"
+   chmod 600 ~/.dotfiles/config/git/local.gitconfig
    ```
 
    Then open `~/.dotfiles/local.sh` and put your tokens there, as its comments say.
