@@ -220,9 +220,10 @@ doctor() {
   if [ "$OS" = macos ] && case ":$PATH:" in *":$hb:"*) true ;; *) false ;; esac; then
     awk -F'\t' '!/^#/ && NF==9 && $4 ~ /^(brew|cask):/ {c=$3; sub(/\|.*/, "", c); sub(/>=.*/, "", c); if (c !~ /:/) print c, $4}' "$REPO/deps/list.tsv" | sort -u >"${TMPDIR:-/tmp}/dots-rows.$$"
     while read -r c how; do
-      ifs="$IFS"; IFS=:
+      ifs="$IFS"; IFS=:; seen=":"
       for d in $PATH; do
         [ "$d" = "$hb" ] && break
+        case "$seen" in *":$d:"*) continue ;; esac; seen="$seen$d:"      # each folder once, in its first place
         if [ -x "$d/$c" ] && [ ! -d "$d/$c" ]; then
           failed=$((failed+1))
           # The move is printed only when Homebrew's copy is installed: otherwise no printed line could leave the tool

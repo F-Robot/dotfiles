@@ -216,7 +216,7 @@ driver_openssl() {
 # so no printed line can leave a tool missing.
 shadow_report() {
   local cmd=$1 how=$2 hb=${HOMEBREW_PREFIX:-/opt/homebrew}/bin d i=0 hbi=0 ver sud inst
-  local -a dirs; dirs=(${(s.:.)ORIG_PATH})
+  local -a dirs; dirs=(${(us.:.)ORIG_PATH})          # each folder once, in its first place
   for d in $dirs; do i=$((i+1)); if [[ $d == $hb ]]; then hbi=$i; break; fi; done
   (( hbi > 1 )) || return 0
   for d in ${dirs[1,hbi-1]}; do
