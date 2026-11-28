@@ -2,7 +2,7 @@
 # test/run.sh, which gives it expect, has, lnk, snapshot, REPO, T, H and BARE. Every check runs in made-up home
 # folders, with fake package managers where one is called: nothing is installed and nothing is fetched.
 
-CASE_EXPECT=17
+CASE_EXPECT=22
 
 # ---- an --undo that cannot finish keeps its record, says FAILED, ends non-zero; the next --undo finishes it ----
 H8="$T/home8"; mkdir -p "$H8/.config/kitty"; echo old >"$H8/.config/kitty/kitty.conf"; echo "export MINE=1" >"$H8/.zshrc"
@@ -84,3 +84,23 @@ P12="$H12/.config/powershell/Microsoft.PowerShell_profile.ps1"
 expect "PowerShell's profile is a two-line stub that dot-sources the repository's profile, in a folder made for it" '[ -f "$P12" ] && [ ! -L "$P12" ] && [ "$(wc -l <"$P12" | tr -d " ")" = 2 ] && [ "$(sed -n 2p "$P12")" = ". \"$C12/shell/powershell/profile.ps1\"" ]'
 bash "$C12/install/link" --no-plugins --home "$H12" --undo >"$T/h12-undo.out" 2>&1
 expect "their --undo leaves the home as it was, the profile's folder too" 'snapshot "$H12" | cmp -s - "$T/h12.before"'
+
+# ---- dots: update, doctor, edit, reload. Fake package managers write down each call; nothing is installed. ----
+D13="$T/dots13"; FK13="$D13/fake"; mkdir -p "$FK13" "$D13/home/.local/bin" "$D13/home/.config/uv"
+for c in brew uv npm nvim bun git; do
+  printf '#!/bin/sh\necho "%s $*${HOMEBREW_ACCEPT_EULA:+ (with HOMEBREW_ACCEPT_EULA)}" >>"%s/calls.log"\n' "$c" "$D13" >"$FK13/$c"; chmod +x "$FK13/$c"
+done
+printf '#!/bin/sh\necho "cargo $*" >>"%s/calls.log"\necho "error: rustup could not choose a version of cargo to run" >&2\nexit 1\n' "$D13" >"$FK13/cargo"; chmod +x "$FK13/cargo"
+printf '#!/bin/sh\necho "npm $*" >>"%s/calls.log"\nexit 1\n' "$D13" >"$D13/npm-fails"; chmod +x "$D13/npm-fails"
+cp "$FK13/uv" "$D13/home/.local/bin/uv"; : >"$D13/home/.config/uv/uv-receipt.json"       # uv's installer's copy, with its receipt
+p5_dots() { env -i HOME="$D13/home" PATH="$FK13:$D13/home/.local/bin:$BARE" DOTS_OS=macos /bin/bash "$REPO/bin/dots" "$@"; }
+p5_dots update --dry-run >"$D13/dry.out" 2>&1; rd=$?
+expect "dots update --dry-run says each step's command and runs none" '[ "$rd" = 0 ] && [ ! -s "$D13/calls.log" ] && has "brew update" "$D13/dry.out" && has "uv tool upgrade --all" "$D13/dry.out" && has "npm update -g" "$D13/dry.out"'
+p5_dots update >"$D13/update.out" 2>&1; ru=$?
+expect "dots update updates through each manager there: Homebrew, uv and its tools, npm's global packages, the editor's plugins" 'has "^brew update$" "$D13/calls.log" && has "^brew upgrade$" "$D13/calls.log" && has "^uv self update$" "$D13/calls.log" && has "^uv tool upgrade --all$" "$D13/calls.log" && has "^npm update -g$" "$D13/calls.log" && has "^nvim --headless \+Lazy! sync \+qa$" "$D13/calls.log" && has "lazy-lock.json" "$D13/update.out"'
+expect "dots update never accepts a licence for the person, never removes, and says what cargo cannot do instead of failing on it" '! has "HOMEBREW_ACCEPT_EULA" "$D13/calls.log" && ! has "uninstall|remove| rm " "$D13/calls.log" && ! has "^cargo install" "$D13/calls.log" && has "cargo" "$D13/update.out" && has "brew install lsd bat fd ripgrep" "$D13/update.out" && [ "$ru" = 0 ]'
+cp "$D13/npm-fails" "$FK13/npm"; : >"$D13/calls.log"
+p5_dots update >"$D13/update2.out" 2>&1; ru2=$?
+expect "a step that fails is said, the next steps still run, and dots ends with the number of steps that failed" '[ "$ru2" = 1 ] && has "^FAILED +npm" "$D13/update2.out" && has "^nvim --headless" "$D13/calls.log" && has "1 step\(s\) failed" "$D13/update2.out"'
+p5_dots nonsense >"$D13/bad.out" 2>&1; rb=$?; p5_dots >"$D13/usage.out" 2>&1
+expect "dots with no command prints its usage; an unknown one is refused" '[ "$rb" = 2 ] && has "^usage: dots (update|doctor|edit|reload)" "$D13/usage.out" && has "unknown command: nonsense" "$D13/bad.out"'
