@@ -1,7 +1,7 @@
 # test/cases/p3-terminals.sh: the terminals (kitty, Windows Terminal) and the team launcher.
 # Sourced by test/run.sh (bash 3.2 or later): it has $REPO, $T, $BARE, expect, pass, fail and has to hand. It makes
 # its own folders under $T/p3 and never touches the real home folder.
-CASE_EXPECT=12
+CASE_EXPECT=17
 P3="$T/p3"; mkdir -p "$P3"
 KC="$REPO/config/kitty"
 FONTS="$KC/config/fonts.conf"
@@ -126,3 +126,66 @@ EOF
 expect "Windows Terminal: the fragment holds kitty's Tokyo Night colours, one by one" 'has "^fragment colours: same$" "$P3/wt.out"'
 expect "Windows Terminal: the fragment's PowerShell 7 profile uses kitty's font with the same features" 'has "^fragment profile: pwsh, same font$" "$P3/wt.out"'
 expect "Windows Terminal: PowerShell 7 is the default profile, and kitty's keys are bound where the terminal has them" 'has "^settings keys: same as kitty$" "$P3/wt.out"'
+
+# ---- the team's remote-control password (L1): the socket's path is no secret, so a password guards the window ----
+# A fake kitty that, like the window's first pane, hands the window's public key to the launcher; a fake kitten that
+# logs every call with the key it was given.
+P3K="$P3/keyed"; mkdir -p "$P3K/home" "$P3K/project"
+cat >"$P3K/kitty" <<'EOF'
+#!/bin/sh
+echo "kitty $*" >>"@DIR@/kitty.log"
+prev=""; team=""
+for a in "$@"; do
+  [ "$prev" = --listen-on ] && touch "@DIR@/open-$(basename "${a#unix:}")"
+  [ "$prev" = _pane ] && team="$a"
+  prev="$a"
+done
+[ -n "$team" ] && mkdir -p "$HOME/.local/state/team/$team" && echo "fake-key-$team" >"$HOME/.local/state/team/$team/public-key"
+EOF
+cat >"$P3K/kitten" <<'EOF'
+#!/bin/sh
+echo "kitten $* key=${KITTY_PUBLIC_KEY:-none}" >>"@DIR@/kitten.log"
+sock=""; prev=""
+for a in "$@"; do [ "$prev" = --to ] && sock="$(basename "${a#unix:}")"; prev="$a"; done
+case " $* " in
+  *" ls "*) [ -e "@DIR@/open-$sock" ] ;;
+  *" close-window "*) rm -f "@DIR@/open-$sock" ;;
+  *) [ -e "@DIR@/open-$sock" ] ;;
+esac
+EOF
+sed -i.bak "s#@DIR@#$P3K#g" "$P3K/kitty" "$P3K/kitten"; chmod +x "$P3K/kitty" "$P3K/kitten"
+p3k() { env -i HOME="$P3K/home" PATH="$BARE" TEAM_KITTY="$P3K/kitty" TEAM_KITTEN="$P3K/kitten" "$@"; }
+p3k zsh "$REPO/bin/team" up keyed "$P3K/project" >"$P3K/up.out" 2>&1
+KS="$P3K/home/.local/state/team/keyed"
+p3_pw="$(cat "$KS/remote-control.password" 2>/dev/null)"
+expect "each team gets its own remote-control password at its first up: mode 600 in its state, never printed" \
+  'echo "$p3_pw" | grep -qE "^[0-9a-f]{48}$" && [ "$(ls -l "$KS/remote-control.password" | cut -c1-10)" = "-rw-------" ] && [ "$(ls -l "$KS/remote-control.conf" | cut -c1-10)" = "-rw-------" ] && grep -qx "remote_control_password \"$p3_pw\" ls launch focus-window set-window-title close-window" "$KS/remote-control.conf" && ! grep -qF "$p3_pw" "$P3K/up.out" && ! grep -qF "$p3_pw" "$P3K/kitty.log"'
+expect "the window is started with password control, the password read from the team's file, not given on the command line" \
+  'has "^kitty .*-o allow_remote_control=password -o include=$KS/remote-control.conf .*--listen-on unix:" "$P3K/kitty.log" && ! has "socket-only" "$P3K/kitty.log"'
+expect "every command of the launcher gives kitten the team's password file and the window's public key" \
+  '[ "$(grep -c "" "$P3K/kitten.log")" -ge 6 ] && [ -z "$(grep -v -- "--password-file $KS/remote-control.password .*key=fake-key-keyed$" "$P3K/kitten.log")" ]'
+p3k KITTY_PUBLIC_KEY="key-from-the-pane" zsh "$REPO/bin/team" _pane keyed lead --dry-key enter >"$P3K/pane.out" 2>&1
+expect "a pane hands the window's public key to the launcher, in the team's state with mode 600" \
+  '[ "$(cat "$KS/public-key")" = "key-from-the-pane" ] && [ "$(ls -l "$KS/public-key" | cut -c1-10)" = "-rw-------" ]'
+
+# With kitty itself, when it is on this machine: a hidden window made by the launcher. A program that finds the socket
+# but has no password is refused; with the launcher's password it still cannot read a pane. Then team down closes it.
+p3_kitten=""
+for k in kitten /Applications/kitty.app/Contents/MacOS/kitten "$HOME/.local/kitty.app/bin/kitten"; do
+  if command -v "$k" >/dev/null 2>&1; then p3_kitten="$k"; break; fi
+done
+if [ -z "$p3_kitty" ] || [ -z "$p3_kitten" ]; then
+  pass "with kitty itself, a program without the password cannot drive the window (skipped: no kitty on this machine)"
+else
+  P3R="$P3/r"; mkdir -p "$P3R/home" "$P3R/project" "$P3R/c"
+  p3r() { env -i HOME="$P3R/home" PATH="$BARE" XDG_CACHE_HOME="$P3R/c" TEAM_KITTY="$p3_kitty --detach --start-as=hidden -o macos_quit_when_last_window_closed=yes" TEAM_KITTEN="$p3_kitten" "$@"; }
+  p3r zsh "$REPO/bin/team" up real "$P3R/project" >"$P3R/up.out" 2>&1
+  RS="$P3R/home/.local/state/team/real"; RSOCK="unix:$P3R/c/kitty-team-real.sock"
+  env -i HOME="$P3R/home" PATH="$BARE" "$p3_kitten" @ --to "$RSOCK" ls >"$P3R/nopw.out" 2>&1; p3_nopw=$?
+  env -i HOME="$P3R/home" PATH="$BARE" KITTY_PUBLIC_KEY="$(cat "$RS/public-key" 2>/dev/null)" "$p3_kitten" @ --to "$RSOCK" --password-file "$RS/remote-control.password" get-text --match id:2 >"$P3R/gettext.out" 2>&1; p3_get=$?
+  p3r zsh "$REPO/bin/team" list >"$P3R/list.out" 2>&1
+  p3r zsh "$REPO/bin/team" down real >"$P3R/down.out" 2>&1
+  sleep 1
+  expect "with kitty itself, a program without the password cannot drive the window, and the launcher's password cannot read a pane" \
+    'has "^team real: 5 panes" "$P3R/up.out" && [ "$p3_nopw" != 0 ] && has "Remote control is disabled" "$P3R/nopw.out" && [ "$p3_get" != 0 ] && has "disallowed" "$P3R/gettext.out" && has "^real +number 1 +open" "$P3R/list.out" && has "window closed" "$P3R/down.out" && [ ! -e "$P3R/c/kitty-team-real.sock" ]'
+fi
