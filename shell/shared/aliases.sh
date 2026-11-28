@@ -33,11 +33,13 @@ alias ll='ls -l'
 alias la='ls -a'
 alias lla='ls -la'
 
-# pm2
-alias pg="pm2 log"
-alias pl="pm2 list"
-alias pd="pm2 delete"
-alias pr="pm2 restart"
+# pm2, where it is installed
+if has_cmd pm2; then
+  alias pg="pm2 log"
+  alias pl="pm2 list"
+  alias pd="pm2 delete"
+  alias pr="pm2 restart"
+fi
 
 # npm
 alias ns="npm start"
