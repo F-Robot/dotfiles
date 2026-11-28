@@ -2,7 +2,7 @@
 # test/run.sh, which gives it expect, has, lnk, snapshot, REPO, T, H and BARE. Every check runs in made-up home
 # folders, with fake package managers where one is called: nothing is installed and nothing is fetched.
 
-CASE_EXPECT=22
+CASE_EXPECT=24
 
 # ---- an --undo that cannot finish keeps its record, says FAILED, ends non-zero; the next --undo finishes it ----
 H8="$T/home8"; mkdir -p "$H8/.config/kitty"; echo old >"$H8/.config/kitty/kitty.conf"; echo "export MINE=1" >"$H8/.zshrc"
@@ -104,3 +104,12 @@ p5_dots update >"$D13/update2.out" 2>&1; ru2=$?
 expect "a step that fails is said, the next steps still run, and dots ends with the number of steps that failed" '[ "$ru2" = 1 ] && has "^FAILED +npm" "$D13/update2.out" && has "^nvim --headless" "$D13/calls.log" && has "1 step\(s\) failed" "$D13/update2.out"'
 p5_dots nonsense >"$D13/bad.out" 2>&1; rb=$?; p5_dots >"$D13/usage.out" 2>&1
 expect "dots with no command prints its usage; an unknown one is refused" '[ "$rb" = 2 ] && has "^usage: dots .*update.*doctor.*edit.*reload" "$D13/usage.out" && has "unknown command: nonsense" "$D13/bad.out"'
+
+# ---- install/macos-defaults: says what it would set; it sets nothing without --apply, a terminal and a typed yes ----
+D14="$T/defaults14"; mkdir -p "$D14/fake" "$D14/home"
+printf '#!/bin/sh\necho "defaults $*" >>"%s/calls.log"\n[ "$1" = read ] && exit 1\nexit 0\n' "$D14" >"$D14/fake/defaults"; chmod +x "$D14/fake/defaults"
+p5_def() { env -i HOME="$D14/home" PATH="$D14/fake:$BARE" /bin/bash "$REPO/install/macos-defaults" "$@" </dev/null; }
+p5_def >"$D14/check.out" 2>&1; r141=$?
+expect "install/macos-defaults alone says each setting it would make and changes nothing" '[ "$r141" = 0 ] && [ "$(grep -c "^WOULD " "$D14/check.out")" -ge 4 ] && ! has "^defaults write" "$D14/calls.log" && has "Nothing was changed" "$D14/check.out"'
+p5_def --apply >"$D14/apply.out" 2>&1; r142=$?
+expect "install/macos-defaults --apply without a terminal refuses and writes nothing" '[ "$r142" = 1 ] && ! has "^defaults write" "$D14/calls.log" && has "needs a terminal" "$D14/apply.out"'
