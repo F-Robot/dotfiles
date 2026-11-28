@@ -4,7 +4,8 @@
 #   dependencies-windows.ps1 -Check                reports what is there and what is missing; installs nothing
 #   dependencies-windows.ps1                       installs every REQUIRED row that is missing
 #   dependencies-windows.ps1 -WithOptional         the optional rows too
-#   dependencies-windows.ps1 -Only shell,editor    only those groups (core, shell, editor, apps, work)
+#   dependencies-windows.ps1 -Only shell,editor    only those groups (core, shell, editor, apps, desktop, work);
+#                                                  -Only desktop installs the work's apps, all optional rows
 #
 # It runs in Windows PowerShell 5.1, which comes with Windows (so it can install pwsh itself), and in pwsh 7. Safe
 # to run twice: a row that is already there is skipped. It never removes or upgrades anything. winget and scoop put
@@ -67,6 +68,12 @@ function Present([string]$field) {
       foreach ($py in @('python', 'py')) {
         if (Have $py) { & $py -c "import $m" 2>$null | Out-Null; if ($LASTEXITCODE -eq 0) { return $true } }
       }
+      continue
+    }
+    if ($c -like 'winget:*') {
+      # An app: installed when winget lists its id as installed.
+      $id = $c.Substring(7)
+      if (Have 'winget') { & winget list --exact --id $id --source winget 2>$null | Out-Null; if ($LASTEXITCODE -eq 0) { return $true } }
       continue
     }
     if ($c -like 'psmodule:*') {
@@ -211,7 +218,7 @@ foreach ($row in $rows) {
     if ($Check) { Say ('ok        ' + $r.name + (FoundLine $r.windows)) }
     continue
   }
-  if ($r.need -eq 'optional' -and -not $WithOptional) {
+  if ($r.need -eq 'optional' -and -not $WithOptional -and -not ($r.group -eq 'desktop' -and $onlySet -like '*,desktop,*')) {
     $skipped++
     if ($Check) {
       if ($script:Old) { Say "optional  $($r.name)  (old: $($script:Old); -WithOptional installs it: $($r.windows))" }

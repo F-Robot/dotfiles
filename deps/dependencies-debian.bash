@@ -309,6 +309,16 @@ special_yq() {
   fi
   rm -rf "${tmp:?}"; return $rc
 }
+special_awscli() {
+  # apt's aws is old (Debian 12) or absent (Ubuntu 24.04): Amazon's own v2 installer at the row's pin, into
+  # ~/.local, no sudo. Amazon signs the file with its key and publishes no checksum file.
+  local a tmp rc
+  case "$ARCH" in aarch64|arm64) a=aarch64 ;; *) a=x86_64 ;; esac
+  tmp="$(mktemp -d)"
+  fetch "https://awscli.amazonaws.com/awscli-exe-linux-$a-${PIN:?the row names no pin}.zip" "$tmp/aws.zip" \
+    && unzip -q -o "$tmp/aws.zip" -d "$tmp" && "$tmp/aws/install" -i "$HOME/.local/aws-cli" -b "$BIN" --update
+  rc=$?; rm -rf "${tmp:?}"; return $rc
+}
 special_claude() {   # the pin: the version its installer installs (it checks its own download; then it updates itself)
   curl -fsSL https://claude.ai/install.sh | bash -s "${PIN:?the row names no pin}"
 }
@@ -385,7 +395,7 @@ while IFS=$'\t' read -r name group check _mac how _win PIN need why extra; do
     if [ "$CHECK" = 1 ]; then found_line "$how"; say "ok        $name$LINE"; fi
     continue
   fi
-  if [ "$need" = optional ] && [ "$OPTIONAL" = 0 ]; then
+  if [ "$need" = optional ] && [ "$OPTIONAL" = 0 ] && ! { [ "$group" = desktop ] && [ "${ONLY#*,desktop,}" != "$ONLY" ]; }; then
     skipped=$((skipped+1))
     if [ "$CHECK" = 1 ]; then
       if [ -n "$OLD" ]; then say "optional  $name  (old: $OLD; --with-optional installs it: $how)"

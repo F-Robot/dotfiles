@@ -5,7 +5,8 @@
 #   dependencies-macos.zsh --check                  reports what is there and what is missing; installs nothing
 #   dependencies-macos.zsh                          installs every REQUIRED row that is missing
 #   dependencies-macos.zsh --with-optional          the optional rows too
-#   dependencies-macos.zsh --only shell,editor      only those groups (core, shell, editor, apps, work)
+#   dependencies-macos.zsh --only shell,editor      only those groups (core, shell, editor, apps, desktop, work);
+#                                                   --only desktop installs the work's apps, all optional rows
 #
 # Safe to run twice: a row that is already there is skipped. It never removes or upgrades anything. Homebrew's
 # own installer and Microsoft's driver ask the person (a password, a licence): this script answers nothing for them.
@@ -254,7 +255,7 @@ for row in $rows; do
     if (( CHECK )); then found_line "$how"; say "ok        $name$LINE"; fi
     continue
   fi
-  if [[ $need == optional ]] && (( ! OPTIONAL )); then
+  if [[ $need == optional ]] && (( ! OPTIONAL )) && ! [[ $group == desktop && $ONLY == *,desktop,* ]]; then
     skipped=$((skipped+1))
     if (( CHECK )); then
       if [[ -n $OLD ]]; then say "optional  $name  (old: $OLD; --with-optional installs it: $how)"
