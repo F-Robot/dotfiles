@@ -69,9 +69,32 @@ EOF
 
 valid_name() { [[ $1 == [a-z0-9][a-z0-9-]# ]] }
 socket_of() { print -r -- "$CACHE/kitty-team-$1.sock" }
-is_open() {      # $1: team. True if its window answers on its socket.
-  local s k; s="$(socket_of $1)"; k="$(kitten_cmd)" || return 1
-  [[ -S $s || -n "${TEAM_KITTEN:-}" ]] && $k @ --to unix:$s ls >/dev/null 2>&1
+is_open() {      # $1: team. True if its window answers on its socket, to the team's password.
+  local s; s="$(socket_of $1)"
+  [[ -S $s || -n "${TEAM_KITTEN:-}" ]] && rc $1 ls >/dev/null 2>&1
+}
+
+# ---- the window's remote control: the team's own password ----
+# The socket's path is no secret (anything can work it out from the team's name), so the window takes a request
+# only with the team's password, and only for what the launcher does. The password is made at the team's first
+# `up`, kept in its state folder with mode 600, never in a repository and never printed, and given to kitty through
+# a file (`include`), so it is not on any command line either. kitten encrypts the password with the window's public
+# key, which the window's first pane writes into the same folder (a key, not a secret).
+RC_ACTIONS='ls launch focus-window set-window-title close-window'
+ensure_password() {   # $1: team dir
+  local dir="$1" pw
+  [[ -s $dir/remote-control.password && -s $dir/remote-control.conf ]] && return 0
+  pw="$(command od -An -N24 -tx1 /dev/urandom | command tr -d ' \n')"
+  [[ $pw == [0-9a-f](#c48) ]] || die "could not make a password for the window's remote control"
+  ( umask 077
+    print -r -- "$pw" >|"$dir/remote-control.password"
+    print -r -- "remote_control_password \"$pw\" $RC_ACTIONS" >|"$dir/remote-control.conf" )
+  command chmod 600 "$dir/remote-control.password" "$dir/remote-control.conf"
+}
+rc() {           # $1: team; then kitten @'s own arguments, given the team's password file and the window's key
+  local dir="$STATE_ROOT/$1" k; k="$(kitten_cmd)" || return 1
+  [[ -r $dir/public-key && -r $dir/remote-control.password ]] || return 1
+  KITTY_PUBLIC_KEY="$(<"$dir/public-key")" $k @ --to "unix:$(socket_of $1)" --password-file "$dir/remote-control.password" "${@:2}"
 }
 
 # ---- the template, read into arrays ----
@@ -198,20 +221,22 @@ cmd_up() {
   s="$(socket_of $name)"
   if is_open $name; then die "the window of team $name is already open (socket $s). Close it first, or: team down $name"; fi
   command mkdir -p "$CACHE"; [[ -e $s ]] && command rm -f "$s"
+  ensure_password "$dir"
+  [[ -e $dir/public-key ]] && command rm -f "$dir/public-key"   # the old window's key; the new one writes its own
 
   n=${#P_SESSION}
   if [[ $T_LAYOUT == columns ]]; then cols=$T_COLUMNS; else cols=1; while (( cols * cols < n )); do (( cols++ )); done; fi
   (( cols > n )) && cols=$n
 
   # The first pane comes with the window; the splits layout is asked for here, whatever kitty.conf says.
-  start_kitty -o allow_remote_control=socket-only -o enabled_layouts=splits,stack --listen-on "unix:$s" \
-    --title "$name" --directory "$(pane_folder 1 "$folder")" "$SELF" _pane "$name" "${P_SESSION[1]}"
+  start_kitty -o allow_remote_control=password -o include="$dir/remote-control.conf" -o enabled_layouts=splits,stack \
+    --listen-on "unix:$s" --title "$name" --directory "$(pane_folder 1 "$folder")" "$SELF" _pane "$name" "${P_SESSION[1]}"
   i=0
-  until $k @ --to "unix:$s" ls >/dev/null 2>&1; do
+  until [[ -s $dir/public-key ]] && rc $name ls >/dev/null 2>&1; do
     (( i++ > 80 )) && die "kitty did not answer on $s"
     sleep 0.25
   done
-  $k @ --to "unix:$s" set-window-title --match id:1 "${P_SESSION[1]}" >/dev/null
+  rc $name set-window-title --match id:1 "${P_SESSION[1]}" >/dev/null
 
   # Pane p (counted from 1, row by row) sits in row (p-1)/cols and column (p-1)%cols. kitty numbers its panes
   # in the order they are made, so the pane made j-th has the id j: ID[p] remembers it.
@@ -220,7 +245,7 @@ cmd_up() {
   for (( c = 2; c <= cols; c++ )); do
     (( idx++ )); ID[$c]=$idx
     bias=$(( 100 * (cols - c + 1) / (cols - c + 2) ))
-    launch_pane $k "$s" ${ID[$((c-1))]} vsplit $bias $c "$name" "$folder"
+    launch_pane ${ID[$((c-1))]} vsplit $bias $c "$name" "$folder"
   done
   # the rows below: each new pane takes, from the pane above it, the share of the rows still to come
   for (( i = cols + 1; i <= n; i++ )); do
@@ -228,14 +253,14 @@ cmd_up() {
     row=$(( (i - 1) / cols )); col=$(( (i - 1) % cols ))
     rows_in_col=$(( (n - col - 1) / cols + 1 ))
     bias=$(( 100 * (rows_in_col - row) / (rows_in_col - row + 1) ))
-    launch_pane $k "$s" ${ID[$((i-cols))]} hsplit $bias $i "$name" "$folder"
+    launch_pane ${ID[$((i-cols))]} hsplit $bias $i "$name" "$folder"
   done
-  $k @ --to "unix:$s" focus-window --match id:1 >/dev/null
+  rc $name focus-window --match id:1 >/dev/null
   print -r -- "team $name: $n panes on $folder (number $(<"$dir/index"), socket $s)"
 }
-launch_pane() {     # kitten, socket, the id of the pane to split, vsplit|hsplit, bias, pane number, team, folder
-  $1 @ --to "unix:$2" launch --next-to=id:$3 --location=$4 --bias=$5 --keep-focus --title "${P_SESSION[$6]}" \
-    --cwd "$(pane_folder $6 "$8")" "$SELF" _pane "$7" "${P_SESSION[$6]}" >/dev/null
+launch_pane() {     # the id of the pane to split, vsplit|hsplit, bias, pane number, team, folder
+  rc "$5" launch --next-to=id:$1 --location=$2 --bias=$3 --keep-focus --title "${P_SESSION[$4]}" \
+    --cwd "$(pane_folder $4 "$6")" "$SELF" _pane "$5" "${P_SESSION[$4]}" >/dev/null
 }
 
 # ---- one pane: say what Enter will do, wait for one key, run the program as a child, then the keys again ----
@@ -250,8 +275,12 @@ cmd_pane() {
   (( p )) || { print "unknown session of team $name: '$session' (${(j:, :)P_SESSION})"; (( dry )) && exit 1; exec zsh -i }
   role=${P_ROLE[$p]}; model=${P_MODEL[$p]}; folder="$(pane_folder $p "$(<"$dir/folder")")"
   export TEAM="$name" TEAM_SESSION="$name-$session" TEAM_ROLE="$role" TEAM_INDEX="$(<"$dir/index")"
-  # The window's remote-control socket is the launcher's alone (it names it with --to). kitty puts it in every
-  # child's environment; without it, a program in one pane cannot type into or read the other panes.
+  # The window's public key, for the launcher's own commands (a key, not a secret: the password stays in the state).
+  if [[ -n ${KITTY_PUBLIC_KEY:-} && "$(command cat "$dir/public-key" 2>/dev/null)" != "$KITTY_PUBLIC_KEY" ]]; then
+    ( umask 077; print -r -- "$KITTY_PUBLIC_KEY" >|"$dir/public-key" ); command chmod 600 "$dir/public-key"
+  fi
+  # kitty puts the window's socket in every child's environment. The program does not get it: the launcher names the
+  # socket itself, and the window answers only to the team's password, which no pane's environment holds.
   unset KITTY_LISTEN_ON
   if (( ! dry )); then
     # The key is read from the TERMINAL, never from a pipe: with no terminal nothing starts.
@@ -322,11 +351,10 @@ cmd_list() {
   done
 }
 cmd_down() {
-  local name="${1:-}" k s
+  local name="${1:-}"
   [[ -n $name && -d "$STATE_ROOT/$name" ]] || die "no such team: ${name:-(no name)}"
   is_open $name || { print "team $name: its window is not open"; return 0 }
-  k="$(kitten_cmd)"; s="$(socket_of $name)"
-  $k @ --to "unix:$s" close-window --match all >/dev/null 2>&1 || true
+  rc $name close-window --match all >/dev/null 2>&1 || true
   print "team $name: window closed; its sessions stay resumable (team up $name)"
 }
 
