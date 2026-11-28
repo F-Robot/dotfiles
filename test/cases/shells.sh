@@ -16,7 +16,7 @@ if [ "$(type -t expect 2>/dev/null)" != function ]; then          # run alone: t
   _shells_alone=1
 fi
 
-CASE_EXPECT=38
+CASE_EXPECT=44
 
 # ---- the made-up home and its tools ----
 SH="$T/home-shells"; SB="$SH/fakebin"
@@ -138,6 +138,22 @@ expect ".nvmrc: a person's bash follows the folder at its next prompt" '[ "$(p_b
 expect ".nvmrc: an alias of nvm (lts/krypton) is followed to its version" '[ "$(in_dir "$SH/lts-app" env -i HOME="$SH" PATH="$FP" ZDOTDIR="$SH/zdot" zsh "$SH/run-node.zsh" 2>/dev/null)" = v24.12.0 ]'
 expect ".nvmrc: a version that is not installed: one line in a person's shell, nothing in an agent's, and the default stays" '[ "$(in_dir "$SH/old-app" env -i HOME="$SH" TERM=xterm PATH="$FP" ZDOTDIR="$SH/zdot" DOTFILES_PERSON=1 zsh -i -c node 2>"$SH/old.err")" = v26.0.0 ] && [ "$(grep -c "nvmrc" "$SH/old.err")" = 1 ] && grep -q "22" "$SH/old.err" && [ -z "$(in_dir "$SH/old-app" env -i HOME="$SH" TERM=xterm PATH="$FP" ZDOTDIR="$SH/zdot" zsh -i -c node 2>&1 >/dev/null | grep nvmrc)" ]'
 expect ".nvmrc: nvm itself is never read to follow it" 'n0="$(reads)"; in_dir "$SH/app" env -i HOME="$SH" PATH="$FP" ZDOTDIR="$SH/zdot" zsh "$SH/run-node.zsh" >/dev/null 2>&1; p_zsh "cd \"$SH/app\"; node" >/dev/null 2>&1; [ "$(reads)" = "$n0" ]'
+
+# ---- a person's exports never reach an agent, made or inherited (the review's F1, S7) ----
+PE="$(sed -n 's/^ *export \([A-Z_0-9]*\)=.*/\1/p' "$REPO/shell/shared/env-person.sh" | sort -u | tr '\n' ' ')"
+expect "F1: env.sh exports none of env-person.sh's names, and nothing exports RIPGREP_CONFIG_PATH (an agent's own search reads it)" '( for n in $PE; do grep -qE "^ *export $n=" "$REPO/shell/shared/env.sh" && exit 1; done; exit 0 ) && ! grep -rqE "^ *export RIPGREP_CONFIG_PATH" "$REPO/shell"'
+INH="MANPAGER=nvim LESS=-X NPM_CONFIG_SIGN_GIT_TAG=true FZF_DEFAULT_OPTS=--x RIPGREP_CONFIG_PATH=/x"
+expect "F1: an agent's interactive zsh started WITH a person's exports ends without them" '[ -z "$(env -i HOME="$SH" TERM=xterm PATH="$FP" ZDOTDIR="$SH/zdot" CLAUDECODE=1 $INH zsh -i -c "print -r -- \$MANPAGER\$LESS\$NPM_CONFIG_SIGN_GIT_TAG\$FZF_DEFAULT_OPTS\$RIPGREP_CONFIG_PATH" 2>/dev/null)" ]'
+expect "F1: an agent's command (a marked zsh -c, a bash that runs a script) ends without them too" '[ -z "$(env -i HOME="$SH" PATH="$FP" ZDOTDIR="$SH/zdot" CLAUDECODE=1 $INH zsh -c "print -r -- \$MANPAGER\$LESS\$RIPGREP_CONFIG_PATH" 2>/dev/null)" ] && [ -z "$(env -i HOME="$SH" PATH="$FP" GEMINI_CLI=1 $INH /bin/bash -c ". \"$REPO/shell/bash/bashrc\"; echo \$MANPAGER\$LESS" 2>/dev/null)" ]'
+mkdir -p "$SH/.config/ripgrep"; : >"$SH/.config/ripgrep/config"
+expect "F1: a person's rg reads ripgrep's file, through a function, with no export" '[ "$(p_zsh "whence -w rg" 2>/dev/null)" = "rg: function" ] && [ -z "$(p_zsh "print -r -- \${RIPGREP_CONFIG_PATH:-}" 2>/dev/null)" ]'
+
+# ---- node's default without the cache, nvm never read (the review's F2) ----
+rm -f "$SH/.cache/dotfiles/nvm-default-bin"; n0="$(reads)"
+expect "F2: with no cache, a bash script and a zsh -c find the default's node, and nvm.sh is not read" '[ "$(in_dir "$SH" env -i HOME="$SH" PATH="$FP" /bin/bash -c ". \"$REPO/shell/bash/bashrc\"; node" 2>/dev/null)" = v26.0.0 ] && rm -f "$SH/.cache/dotfiles/nvm-default-bin" && [ "$(in_dir "$SH" env -i HOME="$SH" PATH="$FP" ZDOTDIR="$SH/zdot" zsh -c node 2>/dev/null)" = v26.0.0 ] && [ "$(reads)" = "$n0" ]'
+
+# ---- an optional tool's aliases only where the tool is (the review's L1) ----
+expect "L1: no pm2 aliases where pm2 is not installed" '! p_zsh "alias pg" >/dev/null 2>&1 && ! p_bash "alias pl" >/dev/null 2>&1'
 
 # ---- every shell file of this case parses in both shells ----
 expect "the shells' files parse (bash 3.2 for the shared ones, zsh for all)" '( for f in "$REPO"/shell/shared/*.sh "$REPO"/shell/bash/*.sh "$REPO/shell/bash/bashrc"; do /bin/bash -n "$f" || exit 1; done; for f in "$REPO"/shell/shared/*.sh "$REPO"/shell/zsh/*.zsh "$REPO/shell/zsh/zshrc"; do zsh -n "$f" || exit 1; done )'
