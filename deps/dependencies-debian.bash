@@ -41,9 +41,26 @@ load_node() {
   if [ -s "$NVM_DIR/nvm.sh" ]; then . "$NVM_DIR/nvm.sh" >/dev/null 2>&1; fi
 }
 
-# present <the check field>: true if any one of its parts is there.
+# at_least <have> <want>: true if version <have> is <want> or newer, compared number by number (x.y.z).
+at_least() {
+  local h="$1.0.0" w="$2.0.0" i a b
+  for i in 1 2 3; do
+    a="${h%%.*}"; b="${w%%.*}"; h="${h#*.}"; w="${w#*.}"
+    [ "${a:-0}" -gt "${b:-0}" ] && return 0
+    [ "${a:-0}" -lt "${b:-0}" ] && return 1
+  done
+  return 0
+}
+# version_of <command>: the first x.y or x.y.z its --version prints (given 5 seconds, its input closed).
+version_of() { perl -e 'alarm 5; exec @ARGV' -- "$1" --version </dev/null 2>/dev/null | grep -o -E '[0-9]+\.[0-9]+(\.[0-9]+)?' | sed -n '1p'; }
+
+# present <the check field>: true if any one of its parts is there. A part <command>>=<version> is there only at
+# that version or later. It leaves FOUND (the command found, if a command was), VER (its version, if the part
+# had a floor) and OLD (what an older copy has, when that is all there is).
+FOUND=""; VER=""; OLD=""
 present() {
-  local c rest="$1"
+  local c rest="$1" cmd want got
+  FOUND=""; VER=""; OLD=""
   while [ -n "$rest" ]; do
     c="${rest%%|*}"
     if [ "$c" = "$rest" ]; then rest=""; else rest="${rest#*|}"; fi
@@ -53,10 +70,44 @@ present() {
       font:*)  if ls "$HOME"/.local/share/fonts/*/*"${c#font:}"* "$HOME"/.local/share/fonts/*"${c#font:}"* /usr/share/fonts/*/*"${c#font:}"* >/dev/null 2>&1; then return 0; fi ;;
       odbc:*)  if have odbcinst && odbcinst -q -d 2>/dev/null | grep -q -- "${c#odbc:}"; then return 0; fi ;;
       py:*)    if have python3 && python3 -c "import ${c#py:}" >/dev/null 2>&1; then return 0; fi ;;
-      *)       if have "$c"; then return 0; fi ;;
+      *'>='*)  cmd="${c%%>=*}"; want="${c#*>=}"
+               if have "$cmd"; then
+                 got="$(version_of "$cmd")"
+                 if [ -n "$got" ] && at_least "$got" "$want"; then FOUND="$cmd"; VER="$got"; return 0; fi
+                 OLD="${got:-an unknown version}, $want or later wanted"
+               fi ;;
+      *)       if have "$c"; then FOUND="$c"; return 0; fi ;;
     esac
   done
   return 1
+}
+# source_of <command>: who put the file it runs there.
+source_of() {
+  local p; p="$(command -v "$1" 2>/dev/null)"; p="$(readlink -f "$p" 2>/dev/null || printf '%s' "$p")"
+  case "$p" in
+    "$HOME"/.cargo/*|"$HOME"/.local/share/cargo/*) echo cargo ;;
+    "$HOME"/.nvm/*) echo nvm ;;
+    "$HOME"/.local/share/uv/*) echo uv ;;
+    "$HOME"/.fzf/*) echo git ;;
+    "$HOME"/.bun/*) echo bun ;;
+    "$HOME"/.local/share/claude/*) echo claude ;;
+    "$HOME"/.local/*) echo release ;;                          # what the specials below install, under ~/.local
+    /usr/bin/*|/bin/*|/usr/sbin/*|/sbin/*|/usr/games/*) echo apt ;;
+    *) echo by-hand ;;
+  esac
+}
+# found_line <the debian field>: sets LINE, what follows the name on an ok line: the version, where it comes from,
+# and a word when the list's way would not update that copy (an apt: row found anywhere but apt's folders).
+ELSEWHERE=0; LINE=""
+found_line() {
+  local how="$1" src
+  LINE=""; if [ -n "$VER" ]; then LINE="  $VER"; fi
+  [ -n "$FOUND" ] || return 0
+  src="$(source_of "$FOUND")"
+  case "$how" in
+    apt:*) if [ "$src" != apt ]; then ELSEWHERE=$((ELSEWHERE+1)); LINE="$LINE  ($src: not $how, so apt will not update it)"; return 0; fi ;;
+  esac
+  LINE="$LINE  ($src)"
 }
 
 # apt_install <package>...: the package lists are refreshed once, before the first install.
@@ -173,18 +224,31 @@ while IFS=$'\t' read -r name group check _mac how need why extra; do
   if [ -z "${why:-}" ] || [ -n "${extra:-}" ]; then say "BAD ROW (7 fields wanted): $name"; failed=$((failed+1)); continue; fi
   if [ -n "$ONLY" ] && [ "${ONLY#*,"$group",}" = "$ONLY" ]; then continue; fi
   if [ "$how" = - ]; then continue; fi                        # not for Debian
-  if present "$check"; then there=$((there+1)); if [ "$CHECK" = 1 ]; then say "ok        $name"; fi; continue; fi
-  if [ "$need" = optional ] && [ "$OPTIONAL" = 0 ]; then
-    skipped=$((skipped+1)); if [ "$CHECK" = 1 ]; then say "optional  $name  (missing; --with-optional installs it: $how)"; fi; continue
+  if present "$check"; then
+    there=$((there+1))
+    if [ "$CHECK" = 1 ]; then found_line "$how"; say "ok        $name$LINE"; fi
+    continue
   fi
-  if [ "$CHECK" = 1 ]; then missing=$((missing+1)); say "MISSING   $name  ($how)"; continue; fi
+  if [ "$need" = optional ] && [ "$OPTIONAL" = 0 ]; then
+    skipped=$((skipped+1))
+    if [ "$CHECK" = 1 ]; then
+      if [ -n "$OLD" ]; then say "optional  $name  (old: $OLD; --with-optional installs it: $how)"
+      else say "optional  $name  (missing; --with-optional installs it: $how)"; fi
+    fi
+    continue
+  fi
+  if [ "$CHECK" = 1 ]; then
+    missing=$((missing+1))
+    if [ -n "$OLD" ]; then say "OLD       $name  $OLD  ($how)"; else say "MISSING   $name  ($how)"; fi
+    continue
+  fi
   say "== $name ($how)"
   if install_row "$how" </dev/null && { hash -r; present "$check"; }; then installed=$((installed+1)); say "   installed: $name"
   else failed=$((failed+1)); say "   NOT installed: $name"; fi
 done <"$LIST"
 
 if [ "$CHECK" = 1 ]; then
-  say "SUMMARY (check): $there there, $missing missing, $skipped optional and missing. Nothing was installed."
+  say "SUMMARY (check): $there there ($ELSEWHERE from elsewhere), $missing missing, $skipped optional and missing. Nothing was installed."
   [ "$missing" = 0 ]; exit
 fi
 say "SUMMARY: $there were there, $installed installed, $failed not installed, $skipped optional left out."
