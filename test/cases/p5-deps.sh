@@ -2,7 +2,7 @@
 # test/run.sh, which gives it expect, has, lnk, snapshot, REPO, T, H and BARE. Every check runs in made-up home
 # folders, with fake package managers where one is called: nothing is installed and nothing is fetched.
 
-CASE_EXPECT=24
+CASE_EXPECT=35
 
 # ---- an --undo that cannot finish keeps its record, says FAILED, ends non-zero; the next --undo finishes it ----
 H8="$T/home8"; mkdir -p "$H8/.config/kitty"; echo old >"$H8/.config/kitty/kitty.conf"; echo "export MINE=1" >"$H8/.zshrc"
@@ -113,3 +113,30 @@ p5_def >"$D14/check.out" 2>&1; r141=$?
 expect "install/macos-defaults alone says each setting it would make and changes nothing" '[ "$r141" = 0 ] && [ "$(grep -c "^WOULD " "$D14/check.out")" -ge 4 ] && ! has "^defaults write" "$D14/calls.log" && has "Nothing was changed" "$D14/check.out"'
 p5_def --apply >"$D14/apply.out" 2>&1; r142=$?
 expect "install/macos-defaults --apply without a terminal refuses and writes nothing" '[ "$r142" = 1 ] && ! has "^defaults write" "$D14/calls.log" && has "needs a terminal" "$D14/apply.out"'
+
+# ---- the one list and its scripts (these checks came from test/run.sh's section 6 when the list grew to nine
+# fields: name group check macos debian windows pin need why) ----
+L="$REPO/deps/list.tsv"
+expect "every row of the list has nine fields, a known group and a known need" '[ -z "$(awk -F"\t" "!/^#/ && NF>0 && (NF!=9 || \$2 !~ /^(core|shell|editor|apps|work)\$/ || \$8 !~ /^(required|optional)\$/)" "$L")" ] && [ "$(awk -F"\t" "!/^#/ && NF==9" "$L" | wc -l | tr -d " ")" -ge 40 ]'
+expect "every way the list names is one the scripts know (macOS, Debian, Windows)" '[ -z "$(awk -F"\t" "!/^#/ && NF==9 && \$4 !~ /^(brew:|cask:|npm:|special:|psmodule:|system\$|-\$)/" "$L")" ] && [ -z "$(awk -F"\t" "!/^#/ && NF==9 && \$5 !~ /^(apt:|npm:|special:|psmodule:|-\$)/" "$L")" ] && [ -z "$(awk -F"\t" "!/^#/ && NF==9 && \$6 !~ /^(winget:|scoop:|npm:|special:|psmodule:|system\$|-\$)/" "$L")" ]'
+miss9=""
+for s in $(awk -F'\t' '!/^#/ && NF==9 && $4 ~ /^special:/{split($4,a,":"); print a[2]}' "$L" | sort -u); do grep -q "^special_$s() " "$REPO/deps/dependencies-macos.zsh" || miss9="$miss9 macos:$s"; done
+for s in $(awk -F'\t' '!/^#/ && NF==9 && $5 ~ /^special:/{split($5,a,":"); print a[2]}' "$L" | sort -u); do grep -q "^special_$s() " "$REPO/deps/dependencies-debian.bash" || miss9="$miss9 debian:$s"; done
+expect "each POSIX script has a function for every special the list gives it" '[ -z "$miss9" ]'
+expect "no special function is left in a POSIX script that the list no longer names" '[ -z "$(for s in $(sed -n "s/^special_\([a-z_]*\)() .*/\1/p" "$REPO/deps/dependencies-macos.zsh"); do awk -F"\t" -v s="special:$s" "index(\$4, s)==1{f=1} END{exit f?0:1}" "$L" || echo "macos:$s"; done; for s in $(sed -n "s/^special_\([a-z_]*\)() .*/\1/p" "$REPO/deps/dependencies-debian.bash"); do awk -F"\t" -v s="special:$s" "index(\$5, s)==1{f=1} END{exit f?0:1}" "$L" || echo "debian:$s"; done)" ]'
+expect "the editor's rows hold both optional providers of its health check (node and python)" 'has "^node provider	editor	" "$L" && has "^python provider	editor	.*py:pynvim.*	optional	" "$L"'
+expect "every special that downloads or pipes into a shell names its version in the pin field, and every pin is a version" '[ -z "$(awk -F"\t" "!/^#/ && NF==9 && (\$4 ~ /^special:(nvm|node|uv|claude)\$/ || \$5 ~ /^special:(starship|fzf|lazygit|nvm|node|uv|bun|kitty|neovim|nerd_font|gitleaks|delta|tree_sitter|stylua|zoxide|atuin|yq|claude)\$/) && \$7 !~ /^(bun-)?v?[0-9]+\.[0-9]+(\.[0-9]+)?\$/" "$L")" ] && [ -z "$(awk -F"\t" "!/^#/ && NF==9 && \$7 != \"-\" && \$7 !~ /^(bun-)?v?[0-9]+\.[0-9]+(\.[0-9]+)?\$/" "$L")" ]'
+expect "node is pinned to 26, the active long-term line, and its check names the same version as its pin" 'awk -F"\t" "\$1==\"node\" {exit !(\$7 ~ /^v26\./ && index(\$3, \$7 \"/bin/node\") > 0)}" "$L"'
+DEPS_TEST=1 zsh "$REPO/deps/dependencies-macos.zsh" --check >"$T/p5-deps-mac.out" 2>&1; p5_rc_mac=$?
+DEPS_TEST=1 /bin/bash "$REPO/deps/dependencies-debian.bash" --check >"$T/p5-deps-deb.out" 2>&1; p5_rc_deb=$?
+expect "both POSIX scripts report with --check and install nothing" '[ "$p5_rc_mac" -le 1 ] && [ "$p5_rc_deb" -le 1 ] && has "^SUMMARY \(check\): .* Nothing was installed" "$T/p5-deps-mac.out" && has "^SUMMARY \(check\): .* Nothing was installed" "$T/p5-deps-deb.out" && ! has "^BAD ROW" "$T/p5-deps-mac.out" && ! has "^BAD ROW" "$T/p5-deps-deb.out"'
+{ printf 'made-up tool\tshell\tno-such-command-xyz\tbrew:no-such\tapt:no-such\twinget:No.Such\t-\trequired\ta test row\n'
+  printf 'made-up extra\teditor\tno-such-command-xyz\tbrew:no-such\tapt:no-such\twinget:No.Such\t-\toptional\ta test row\n'
+  printf 'made-up module\tshell\tpy:sys\tbrew:no-such\tapt:no-such\twinget:No.Such\t-\trequired\ta test row\n'
+  printf 'made-up lost module\tshell\tpy:no_such_module_xyz\tbrew:no-such\tapt:no-such\twinget:No.Such\t-\toptional\ta test row\n'; } >"$T/p5-list-test.tsv"
+DEPS_TEST=1 DEPS_LIST="$T/p5-list-test.tsv" zsh "$REPO/deps/dependencies-macos.zsh" --check >"$T/p5-miss-mac.out" 2>&1; p5_m1=$?
+DEPS_TEST=1 DEPS_LIST="$T/p5-list-test.tsv" /bin/bash "$REPO/deps/dependencies-debian.bash" --check >"$T/p5-miss-deb.out" 2>&1; p5_m2=$?
+expect "a missing required row is named by both and makes --check fail; an optional one does not count" '[ "$p5_m1" = 1 ] && [ "$p5_m2" = 1 ] && has "^MISSING   made-up tool  \(brew:no-such\)" "$T/p5-miss-mac.out" && has "^MISSING   made-up tool  \(apt:no-such\)" "$T/p5-miss-deb.out" && has "1 missing, 2 optional" "$T/p5-miss-mac.out" && has "1 missing, 2 optional" "$T/p5-miss-deb.out"'
+expect "a python module is looked for by importing it, in both POSIX scripts" 'has "^ok        made-up module$" "$T/p5-miss-mac.out" && has "^ok        made-up module$" "$T/p5-miss-deb.out" && has "^optional  made-up lost module" "$T/p5-miss-mac.out" && has "^optional  made-up lost module" "$T/p5-miss-deb.out"'
+DEPS_TEST=1 DEPS_LIST="$T/p5-list-test.tsv" zsh "$REPO/deps/dependencies-macos.zsh" --check --only editor >"$T/p5-only.out" 2>&1; p5_m3=$?
+expect "--only keeps to the groups named" '[ "$p5_m3" = 0 ] && ! has "made-up tool" "$T/p5-only.out" && has "optional  made-up extra" "$T/p5-only.out"'
