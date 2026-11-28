@@ -156,8 +156,10 @@ Describe 'the profile' {
       "Select-Object -Property Key, Function | ConvertTo-Json -Compress | Set-Content -LiteralPath '" + $out.Replace("'", "''") + "'"
     $encoded = [Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes($command))
     try {
-      if ($IsMacOS) { & script -q /dev/null $Pwsh -NoProfile -EncodedCommand $encoded | Out-Null }
-      else { & script -q -c "$Pwsh -NoProfile -EncodedCommand $encoded" /dev/null | Out-Null }
+      # script(1) gets an empty PIPE on stdin: macOS's script dies ("tcgetattr/ioctl: Operation not supported on
+      # socket") when it inherits a socket, as an agent's shell has one.
+      if ($IsMacOS) { '' | & script -q /dev/null $Pwsh -NoProfile -EncodedCommand $encoded | Out-Null }
+      else { '' | & script -q -c "$Pwsh -NoProfile -EncodedCommand $encoded" /dev/null | Out-Null }
       $keys = @(Get-Content -LiteralPath $out -Raw | ConvertFrom-Json)
       ($keys | Where-Object Key -EQ 'Tab').Function | Should -Be 'MenuComplete'
       ($keys | Where-Object Key -EQ 'Shift+Tab').Function | Should -Be 'ViTabCompletePrevious'

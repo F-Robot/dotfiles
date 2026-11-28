@@ -119,4 +119,4 @@ else
   p2_pester_run=run
 fi
 expect "$p2_pester" \
-  '[ "$p2_pester_run" = skip ] || pwsh -NoProfile -NonInteractive -File "$REPO/test/powershell/run.ps1" >"$T/pester.out" 2>&1'
+  '[ "$p2_pester_run" = skip ] || pwsh -NoProfile -NonInteractive -File "$REPO/test/powershell/run.ps1" </dev/null >"$T/pester.out" 2>&1'
