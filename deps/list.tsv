@@ -48,6 +48,7 @@ git-delta	shell	delta	brew:git-delta	special:delta	winget:dandavison.delta	0.22.
 lazygit	shell	lazygit>=0.64.0	brew:lazygit	special:lazygit	winget:JesseDuffield.lazygit	v0.66.3	required	git in the terminal (0.64.0 or later: config/lazygit's git.diffRenderers); the editor (health check: "lazygit is installed")
 nvm	shell	path:.nvm/nvm.sh	special:nvm	special:nvm	-	v0.41.0	required	node's version manager (shell/shared/tools.sh)
 node	shell	path:.nvm/versions/node/v26.13.1/bin/node|node>=26.13.1	special:node	special:node	winget:OpenJS.NodeJS.LTS	v26.13.1	required	the pinned node, of the active long-term line (26); npm; the editor's language servers
+node 24	shell	path:.nvm/versions/node/v24.22.3/bin/node	special:node:beside	special:node:beside	-	v24.22.3	required	the newest of the 24 line, installed beside the default and never made it: a folder whose .nvmrc names 24 finds it (nvm's own lookup)
 pm2	shell	pm2	npm:pm2	npm:pm2	npm:pm2	-	optional	the aliases pg, pl, pd, pr
 pnpm	shell	pnpm	npm:pnpm	npm:pnpm	npm:pnpm	-	optional	the aliases pn, px
 zoxide	shell	zoxide>=0.9.0	brew:zoxide	special:zoxide	winget:ajeetdsouza.zoxide	v0.10.0	optional	z and zi, a folder by part of its name (every shell skips it when missing; Debian 12's package is too old)

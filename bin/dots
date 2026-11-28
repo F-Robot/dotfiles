@@ -44,8 +44,26 @@ load_node() {
   # shellcheck disable=SC1091
   if [ -s "$NVM_DIR/nvm.sh" ]; then . "$NVM_DIR/nvm.sh" >/dev/null 2>&1; fi
 }
-# The node version the list pins (its pin field, the seventh).
-node_pin() { awk -F'\t' '$1=="node" && $7 != "-" {print $7; exit}' "$REPO/deps/list.tsv"; }
+# The nodes the list pins: each node row's pin (the seventh field), and whether it is the default or "beside" it.
+node_pins() { awk -F'\t' '$1 ~ /^node( |$)/ && $4 ~ /^special:node/ && $7 != "-" {print $7, ($4 ~ /:beside$/ ? "beside" : "default")}' "$REPO/deps/list.tsv"; }
+# nvmrc_check: the .nvmrc of this folder or the nearest one above it (where nvm itself looks), and whether the node
+# it names is installed under nvm's folder.
+nvmrc_check() {
+  local d="$PWD" f="" want v best
+  while :; do
+    if [ -f "$d/.nvmrc" ]; then f="$d/.nvmrc"; break; fi
+    [ "$d" = / ] && break
+    d="$(dirname "$d")"
+  done
+  [ -n "$f" ] || return 0
+  want="$(sed -n '1p' "$f" | tr -d ' \r\t')"; v="${want#v}"
+  case "$v" in
+    ''|*[!0-9.]*) say "NOTE   ${f/#$HOME/~} names \"$want\": nvm resolves it when it runs"; return 0 ;;
+  esac
+  best="$(ls -1 "${NVM_DIR:-$HOME/.nvm}/versions/node" 2>/dev/null | sed 's/^v//' | awk -v p="$v" 'index($0".", p".")==1' | sort -t. -k1,1n -k2,2n -k3,3n | sed -n '$p')"
+  if [ -n "$best" ]; then say "ok     ${f/#$HOME/~} names node $want: v$best is installed"
+  else say "MISSING ${f/#$HOME/~} names node $want, not installed: nvm install $want"; failed=$((failed+1)); fi
+}
 
 update() {
   [ "${1:-}" = --dry-run ] && DRY=1
@@ -83,11 +101,21 @@ update() {
   # npm's global packages, under the pinned node.
   load_node
   if have npm; then step "npm's global packages" npm update -g; fi
-  # The pinned node: installed and made the default if it is not yet. The pin itself moves only in the list.
-  pin="$(node_pin)"
-  if [ -n "$pin" ] && have nvm && [ ! -x "$NVM_DIR/versions/node/$pin/bin/node" ]; then
-    step "the pinned node $pin" nvm install "$pin" && step "node $pin as the default" nvm alias default "$pin"
-  fi
+  # The pinned nodes: each installed if it is not yet, the default one made nvm's default, the other beside it.
+  # A pin moves only in the list; a newer release of its line is named.
+  while read -r pin how <&3; do      # its own channel: a step must not read the list
+    [ -n "$pin" ] && have nvm || continue
+    if [ ! -e "$NVM_DIR/versions/node/$pin/bin/node" ]; then
+      if [ "$how" = default ]; then step "the pinned node $pin" nvm install "$pin" && step "node $pin as the default" nvm alias default "$pin"
+      else step "node $pin beside the default" nvm install "$pin"; fi
+    fi
+    if [ "$DRY" = 0 ]; then
+      newest="$(nvm version-remote "${pin%%.*}" 2>/dev/null)"
+      case "$newest" in v[0-9]*) if [ "$newest" != "$pin" ]; then note "node ${pin%%.*}: $newest is out, the list pins $pin: move the pin in deps/list.tsv"; fi ;; esac
+    fi
+  done 3<<NODES
+$(node_pins)
+NODES
   # bun, in its own folder.
   if [ -x "$HOME/.bun/bin/bun" ]; then step "bun" "$HOME/.bun/bin/bun" upgrade; fi
   # fzf, where a machine has its git copy in ~/.fzf (its own way to update).
@@ -118,6 +146,8 @@ doctor() {
     elif [ "$(git -C "$d/$n" rev-parse HEAD 2>/dev/null)" != "$commit" ]; then say "MOVED  the zsh plugin $n is not at its pinned commit ${commit:0:7}"; failed=$((failed+1))
     else say "ok     the zsh plugin $n at ${commit:0:7}"; fi
   done <"$REPO/install/zsh-plugins.tsv"
+  # The .nvmrc of this folder (or the nearest one above): is the node it names installed?
+  load_node; nvmrc_check
   # A command found twice on the PATH: the first one wins, the second is never run.
   for f in $(printf '%s\n' "$PATH" | tr ':' '\n' | awk '!seen[$0]++' | while IFS= read -r p; do [ -d "$p" ] && ls "$p" 2>/dev/null; done | sort | uniq -d); do
     case "$f" in gs|nvim|uv|node|fzf|bat|fd|rg|lsd|starship|delta|lazygit|gitleaks|kitty|git|python3)

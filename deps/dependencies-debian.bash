@@ -189,10 +189,11 @@ special_nvm() {   # the pin: nvm's installer, at that tag
   # PROFILE=/dev/null: nvm's installer must not write into the home's start files; shell/shared/tools.sh loads nvm.
   curl -fsSL "https://raw.githubusercontent.com/nvm-sh/nvm/${PIN:?the row names no pin}/install.sh" | PROFILE=/dev/null bash
 }
-special_node() {   # the pin: the node version, made nvm's default
+special_node() {   # the pin: the node version. Made nvm's default, or, with "beside", installed beside the default.
   load_node
   have nvm || { say "    nvm is not loaded: the row above must succeed first"; return 1; }
-  nvm install "${PIN:?the row names no pin}" && nvm alias default "$PIN"
+  nvm install "${PIN:?the row names no pin}" || return 1
+  if [ "${1:-}" != beside ]; then nvm alias default "$PIN"; fi
 }
 special_uv() {   # the pin: uv's version
   # uv's own per-version installer (it carries that version's checksums), so `uv self update` updates it.
