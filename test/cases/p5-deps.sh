@@ -2,7 +2,7 @@
 # test/run.sh, which gives it expect, has, lnk, snapshot, REPO, T, H and BARE. Every check runs in made-up home
 # folders, with fake package managers where one is called: nothing is installed and nothing is fetched.
 
-CASE_EXPECT=49
+CASE_EXPECT=54
 
 # ---- an --undo that cannot finish keeps its record, says FAILED, ends non-zero; the next --undo finishes it ----
 H8="$T/home8"; mkdir -p "$H8/.config/kitty"; echo old >"$H8/.config/kitty/kitty.conf"; echo "export MINE=1" >"$H8/.zshrc"
@@ -196,3 +196,28 @@ expect "dots update --plugins moves the editor's plugins (Lazy! sync) and says t
 
 # ---- PowerShell on macOS is Homebrew's formula (its cask is gone; only a preview cask is left) ----
 expect "the powershell row takes Homebrew's powershell formula on macOS, not a cask" 'awk -F"\t" "\$1==\"powershell\" {f=1; ok=(\$4 == \"brew:powershell\")} END{exit !(f && ok)}" "$REPO/deps/list.tsv"'
+
+# ---- Homebrew's tap trust and the driver's OpenSSL, through a fake Homebrew prefix: the person answers each ----
+D16="$T/brew16"; P16="$D16/prefix"; FK16="$D16/fake"; mkdir -p "$FK16" "$D16/home" "$P16/opt/msodbcsql18" "$P16/Cellar/openssl@3/3.6.3" "$P16/Cellar/openssl@4/4.1.0"
+p5_brew16_reset() { /bin/rm -f "$P16/opt/openssl"; ln -s ../Cellar/openssl@4/4.1.0 "$P16/opt/openssl"; : >"$D16/brew.log"; }
+printf '#!/bin/sh\necho "brew $*" >>"%s/brew.log"\ncase "$1" in\n  untrust) [ $# = 1 ] && printf "Untrusted taps:\\n  microsoft/mssql-release\\nUntrusted formulae:\\n  microsoft/mssql-release/msodbcsql17\\n  microsoft/mssql-release/msodbcsql18\\n" ;;\n  list) printf "microsoft/mssql-release/msodbcsql18\\nwget\\n" ;;\nesac\nexit 0\n' "$D16" >"$FK16/brew"; chmod +x "$FK16/brew"
+echo yes >"$D16/yes"; echo no >"$D16/no"
+printf 'shell\tcore\tsh\tsystem\t-\t-\t-\trequired\ta test row\n' >"$D16/list-ok.tsv"
+printf 'sql server driver\twork\todbc:No Such Driver 99\tspecial:msodbcsql\t-\t-\t-\trequired\ta test row\n' >"$D16/list-driver.tsv"
+p5_mac16() { env -i HOME="$D16/home" PATH="$FK16:$BARE" HOMEBREW_PREFIX="$P16" DEPS_TEST=1 DEPS_NO_BREW=1 DEPS_LIST="$1" DEPS_TTY="$2" zsh "$REPO/deps/dependencies-macos.zsh" ${3:-}; }
+p5_brew16_reset; p5_mac16 "$D16/list-ok.tsv" "$D16/yes" --check >"$D16/check.out" 2>&1; r161=$?
+expect "--check says when the driver's OpenSSL link points to openssl@4, fails, and changes nothing" '[ "$r161" = 1 ] && has "openssl@4" "$D16/check.out" && has "SQL Server driver" "$D16/check.out" && [ "$(readlink "$P16/opt/openssl")" = ../Cellar/openssl@4/4.1.0 ]'
+p5_brew16_reset; p5_mac16 "$D16/list-ok.tsv" "$D16/yes" >"$D16/yes.out" 2>&1
+p5_link_yes="$(readlink "$P16/opt/openssl")"
+p5_brew16_reset; p5_mac16 "$D16/list-ok.tsv" "$D16/no" >"$D16/no.out" 2>&1
+expect "after its Homebrew steps the install offers the re-point to the newest openssl@3, made only on a yes, with the way back said" '[ "$p5_link_yes" = ../Cellar/openssl@3/3.6.3 ] && has "ln -sfn ../Cellar/openssl@4/4.1.0" "$D16/yes.out" && [ "$(readlink "$P16/opt/openssl")" = ../Cellar/openssl@4/4.1.0 ] && has "ln -sfn ../Cellar/openssl@3/3.6.3" "$D16/no.out"'
+p5_brew16_reset; /bin/rm -rf "$P16/opt/msodbcsql18"; p5_mac16 "$D16/list-driver.tsv" "$D16/yes" >"$D16/drv-yes.out" 2>&1; cp "$D16/brew.log" "$D16/drv-yes.log"
+p5_brew16_reset; p5_mac16 "$D16/list-driver.tsv" "$D16/no" >"$D16/drv-no.out" 2>&1; mkdir -p "$P16/opt/msodbcsql18"
+expect "the driver's install trusts that one formula of Microsoft's tap, as Homebrew's Tap Trust says, only on a yes; never the whole tap" 'has "^brew tap microsoft/mssql-release https://github.com/Microsoft/homebrew-mssql-release$" "$D16/drv-yes.log" && has "^brew trust --formula microsoft/mssql-release/msodbcsql18$" "$D16/drv-yes.log" && has "^brew install microsoft/mssql-release/msodbcsql18$" "$D16/drv-yes.log" && ! has "^brew trust microsoft/mssql-release$" "$D16/drv-yes.log" && ! has "^brew (trust|install)" "$D16/brew.log"'
+p5_dots16() { env -i HOME="$D16/home" PATH="$FK16:$BARE" HOMEBREW_PREFIX="$P16" DOTS_OS=macos DOTS_TTY="$1" /bin/bash "$REPO/bin/dots" "${@:2}"; }
+p5_brew16_reset; p5_dots16 "$D16/yes" update >"$D16/dots-yes.out" 2>&1; p5_dots_link="$(readlink "$P16/opt/openssl")"; cp "$D16/brew.log" "$D16/dots-yes.log"
+p5_brew16_reset; p5_dots16 "$D16/no" update >"$D16/dots-no.out" 2>&1
+expect "dots update names an installed formula Homebrew skips as untrusted and trusts it, and re-points the driver's OpenSSL, each only on a yes" 'has "^brew trust --formula microsoft/mssql-release/msodbcsql18$" "$D16/dots-yes.log" && [ "$p5_dots_link" = ../Cellar/openssl@3/3.6.3 ] && ! has "^brew trust" "$D16/brew.log" && [ "$(readlink "$P16/opt/openssl")" = ../Cellar/openssl@4/4.1.0 ] && has "brew trust --formula microsoft/mssql-release/msodbcsql18" "$D16/dots-no.out" && ! has "msodbcsql17" "$D16/dots-no.out"'
+p5_brew16_reset; p5_dots16 "$D16/yes" doctor >"$D16/doc-bad.out" 2>&1; p5_doc_link="$(readlink "$P16/opt/openssl")"
+ln -sfn ../Cellar/openssl@3/3.6.3 "$P16/opt/openssl"; p5_dots16 "$D16/yes" doctor >"$D16/doc-ok.out" 2>&1
+expect "dots doctor checks the driver's OpenSSL link whenever the driver is installed, and changes nothing" '[ "$p5_doc_link" = ../Cellar/openssl@4/4.1.0 ] && has "^PROBLEM .*openssl@4" "$D16/doc-bad.out" && has "^ok     the SQL Server driver.s OpenSSL" "$D16/doc-ok.out"'
