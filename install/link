@@ -35,7 +35,7 @@ while [ $# -gt 0 ]; do
     --undo) UNDO=1 ;;
     --home) TARGET="$2"; shift ;;
     --no-plugins) PLUGINS=0 ;;
-    -h|--help) sed -n '2,26p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) awk 'NR>1 && !/^#/{exit} NR>1' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;    # the header, however long it grows
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
   shift
