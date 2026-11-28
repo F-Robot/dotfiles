@@ -55,12 +55,19 @@ is_own_stub() {   # exactly the two lines this script writes, and nothing more
 write_stub() { printf '%s\n%s\n' "$MARK" "$2" >"$1"; }
 
 # ================= --undo: every recorded run, reversed, the newest first =================
+# Before its first step is reversed, a run's record becomes link-<stamp>.undoing: the steps still to reverse, in the
+# order they are reversed, and each step leaves it once it is done. The first step that FAILS is said and counted;
+# the undo stops there, keeps that file and ends non-zero, and the next --undo goes on from that step (an older run
+# waits: its steps can depend on the newer run's being reversed first). The folders that hold the record go last.
 if [ "$UNDO" = 1 ]; then
-  runs="$(ls "$STATE"/link-*.tsv 2>/dev/null | sort -r)"
+  runs="$(ls "$STATE"/link-*.tsv "$STATE"/link-*.undoing 2>/dev/null | sort -r)"
   if [ -z "$runs" ]; then say "no run of install/link is recorded in $(show "$TARGET"): nothing to undo"; exit 0; fi
-  un() {            # $1: what, in words; the rest: the command
+  failed=0
+  un() {            # $1: what, in words; the rest: the command. False when the command failed: said FAILED, counted.
     local what="$1"; shift; changes=$((changes+1))
-    if [ "$CHECK" = 1 ]; then say "WOULD  $what"; else "$@" && say "done   $what"; fi
+    if [ "$CHECK" = 1 ]; then say "WOULD  $what"; return 0; fi
+    if "$@"; then say "done   $what"; return 0; fi
+    say "FAILED $what"; failed=$((failed+1)); return 1
   }
   relink() { rm "$1" && ln -s "$2" "$1"; }
   gone="|"          # with --check nothing is removed: the paths a step WOULD have removed are remembered here
@@ -71,56 +78,114 @@ if [ "$UNDO" = 1 ]; then
   }
   keep_beside() {   # something of YOURS now stands where this run's stub or link was: moved beside, never removed
     local to="$1.after-dotfiles-$STAMP"
-    un "move $(show "$1") beside as $(basename "$to") (it is yours: not what the run made there, or changed since)" mv "$1" "$to"
+    un "move $(show "$1") beside as $(basename "$to") (it is yours: not what the run made there, or changed since)" mv "$1" "$to" || return 1
     if [ "$CHECK" = 1 ]; then gone="$gone$1|"; fi
   }
-  nruns=0
+  # one_step <kind> <path> [<more>]: one step of a run, reversed. True when it is done or there is nothing to do.
+  one_step() {
+    local kind="$1" a="$2" b="${3:-}"
+    case "$kind" in
+      # What the run made is removed ONLY while it is still what the run made: a link that still points where
+      # the run pointed it, a stub that is still exactly its two lines. Anything else at that place is yours
+      # (a line added, a link pointed elsewhere, a folder made since): it is not touched here.
+      link)    if [ -L "$a" ] && { [ -z "$b" ] || [ "$(readlink "$a")" = "$b" ]; }; then
+                 un "remove the link $(show "$a") (this run made it)" rm "$a" || return 1
+                 if [ "$CHECK" = 1 ]; then gone="$gone$a|"; fi
+               fi ;;
+      stub)    if is_own_stub "$a"; then
+                 un "remove the stub $(show "$a") (this run wrote it)" rm "$a" || return 1
+                 if [ "$CHECK" = 1 ]; then gone="$gone$a|"; fi
+               fi ;;
+      # What the run moved aside is put back. If something of yours stands in its place by now, that is moved
+      # beside first (never removed), so both are kept.
+      moved)   if [ ! -e "$b" ] && [ ! -L "$b" ]; then say "SKIP   $(basename "$b") is gone: nothing to put back at $(show "$a")"
+               else
+                 if there "$a"; then keep_beside "$a" || return 1; fi
+                 un "put $(show "$a") back" mv "$b" "$a" || return 1
+               fi ;;
+      repoint-stub) if is_own_stub "$a"; then un "point the stub $(show "$a") back where it pointed" write_stub "$a" "$b" || return 1
+               else say "SKIP   $(show "$a") is no longer this script's two-line stub: left as it is"; fi ;;
+      repoint-link) if [ -L "$a" ]; then un "point the link $(show "$a") back at $b" relink "$a" "$b" || return 1
+               else say "SKIP   $(show "$a") is no longer a link: left as it is"; fi ;;
+      plugin)  case "$a" in
+                 "$TARGET"/.local/share/zsh/plugins/?*) if [ -d "$a" ]; then un "remove the zsh plugin $(basename "$a") (this run fetched it)" rm -rf "${a:?}" || return 1; fi ;;
+               esac ;;
+      dir)     if [ "$CHECK" = 1 ]; then
+                 if [ -d "$a" ]; then changes=$((changes+1)); say "WOULD  remove the folder $(show "$a") if it is empty by then (this run made it)"; fi
+               elif [ -d "$a" ] && [ -z "$(ls -A "$a" 2>/dev/null)" ]; then un "remove the empty folder $(show "$a") (this run made it)" rmdir "$a" || return 1; fi ;;
+    esac
+    return 0
+  }
+  # save_left <index>: the steps from <index> on, and the folders kept for the end, become the .undoing file.
+  save_left() {
+    local i="$1"
+    { while [ "$i" -lt "${#steps[@]}" ]; do printf '%s\n' "${steps[$i]}"; i=$((i+1)); done
+      if [ "${#deferred[@]}" -gt 0 ]; then printf '%s\n' "${deferred[@]}"; fi; } >"$U.next" && mv -f "$U.next" "$U"
+  }
+  nruns=0; finished="|"; U=""
   while IFS= read -r last <&3; do      # a path may hold a space: one run a line, read on its own channel
+    stamp="$(basename "$last" | sed -e 's/^link-//' -e 's/\.tsv$//' -e 's/\.undoing$//')"
+    case "$last" in *.undoing) resuming=1 ;; *) resuming=0 ;; esac
+    # A record left beside the stopped undo just finished (a stop between its two writes): the same run, done.
+    case "$finished" in *"|$stamp|"*) if [ "$CHECK" = 0 ]; then rm -f "$last"; fi; continue ;; esac
     nruns=$((nruns+1))
     if [ "$CHECK" = 1 ] && [ "$nruns" -gt 1 ]; then
       # A check changes nothing, so it cannot show an older run's steps truly (they depend on the newer run's
       # being reversed first): it names the run and its size.
-      say "then the run of $(basename "$last" .tsv | sed 's/^link-//') would be reversed too ($(awk 'END{print NR-1}' "$last") steps)"
+      say "then the run of $stamp would be reversed too ($(awk 'END{print NR-1}' "$last") steps)"
       continue
     fi
-    say "undoing the run of $(basename "$last" .tsv | sed 's/^link-//')"
-    steps="$(mktemp "${TMPDIR:-/tmp}/dotfiles-undo.XXXXXX")"
-    awk '{l[NR]=$0} END{for(i=NR;i>=1;i--) print l[i]}' "$last" >"$steps"
-    if [ "$CHECK" = 0 ]; then rm -f "$last"; fi      # its own record, read whole above; gone before its folder is
-    while IFS="$TAB" read -r kind a b; do
-      case "$kind" in
-        # What the run made is removed ONLY while it is still what the run made: a link that still points where
-        # the run pointed it, a stub that is still exactly its two lines. Anything else at that place is yours
-        # (a line added, a link pointed elsewhere, a folder made since): it is not touched here.
-        link)    if [ -L "$a" ] && { [ -z "$b" ] || [ "$(readlink "$a")" = "$b" ]; }; then
-                   un "remove the link $(show "$a") (this run made it)" rm "$a"; if [ "$CHECK" = 1 ]; then gone="$gone$a|"; fi
-                 fi ;;
-        stub)    if is_own_stub "$a"; then un "remove the stub $(show "$a") (this run wrote it)" rm "$a"; if [ "$CHECK" = 1 ]; then gone="$gone$a|"; fi; fi ;;
-        # What the run moved aside is put back. If something of yours stands in its place by now, that is moved
-        # beside first (never removed), so both are kept.
-        moved)   if [ ! -e "$b" ] && [ ! -L "$b" ]; then say "SKIP   $(basename "$b") is gone: nothing to put back at $(show "$a")"
-                 else
-                   if there "$a"; then keep_beside "$a"; fi
-                   un "put $(show "$a") back" mv "$b" "$a"
-                 fi ;;
-        repoint-stub) if is_own_stub "$a"; then un "point the stub $(show "$a") back where it pointed" write_stub "$a" "$b"
-                 else say "SKIP   $(show "$a") is no longer this script's two-line stub: left as it is"; fi ;;
-        repoint-link) if [ -L "$a" ]; then un "point the link $(show "$a") back at $b" relink "$a" "$b"
-                 else say "SKIP   $(show "$a") is no longer a link: left as it is"; fi ;;
-        plugin)  case "$a" in
-                   "$TARGET"/.local/share/zsh/plugins/?*) if [ -d "$a" ]; then un "remove the zsh plugin $(basename "$a") (this run fetched it)" rm -rf "${a:?}"; fi ;;
-                 esac ;;
-        dir)     if [ "$CHECK" = 1 ]; then
-                   if [ -d "$a" ]; then changes=$((changes+1)); say "WOULD  remove the folder $(show "$a") if it is empty by then (this run made it)"; fi
-                 elif [ -d "$a" ] && [ -z "$(ls -A "$a" 2>/dev/null)" ]; then un "remove the empty folder $(show "$a") (this run made it)" rmdir "$a"; fi ;;
-      esac
-    done <"$steps"
-    rm -f "$steps"
-  done 3<<EOF
+    # The steps in the order they are reversed: a record holds them first step first, after its home line; a
+    # stopped undo's file already holds them in this order.
+    steps=(); deferred=()
+    if [ "$(sed -n '1p' "$last" | cut -f1)" = home ]; then
+      while IFS= read -r l; do steps=("$l" ${steps[@]+"${steps[@]}"}); done <"$last"
+    else
+      while IFS= read -r l; do steps+=("$l"); done <"$last"
+    fi
+    U="$STATE/link-$stamp.undoing"
+    if [ "$resuming" = 1 ]; then
+      if [ "$CHECK" = 1 ]; then say "the stopped undo of the run $stamp would be finished (${#steps[@]} step(s) left)"
+      else say "finishing the stopped undo of the run $stamp (${#steps[@]} step(s) left)"; fi
+    else
+      say "undoing the run of $stamp"
+      if [ "$CHECK" = 0 ]; then
+        if save_left 0 && rm -f "$last"; then :; else say "FAILED write the undo's record $(show "$U"): nothing was reversed"; failed=$((failed+1)); break; fi
+      fi
+    fi
+    i=0; stopped=0
+    while [ "$i" -lt "${#steps[@]}" ]; do
+      IFS="$TAB" read -r kind a b <<<"${steps[$i]}"
+      # A folder that holds the record (the state folder and the ones above it) can go only after the record.
+      if [ "$kind" = dir ] && [ "$CHECK" = 0 ]; then
+        case "$STATE/" in "$a"/*) deferred+=("${steps[$i]}"); i=$((i+1)); save_left "$i"; continue ;; esac
+      fi
+      if one_step "$kind" "$a" "${b:-}"; then
+        i=$((i+1))
+        if [ "$CHECK" = 0 ] && ! save_left "$i"; then say "FAILED write the undo's record $(show "$U")"; failed=$((failed+1)); stopped=1; break; fi
+      else
+        stopped=1; break
+      fi
+    done
+    if [ "$stopped" = 1 ]; then break; fi
+    if [ "$CHECK" = 0 ]; then
+      rm -f "$U"; finished="$finished$stamp|"
+      j=0
+      while [ "$j" -lt "${#deferred[@]}" ]; do
+        IFS="$TAB" read -r kind a b <<<"${deferred[$j]}"
+        one_step dir "$a" || true
+        j=$((j+1))
+      done
+    fi
+  done 3<<RUNS
 $runs
-EOF
-  if [ "$CHECK" = 1 ]; then say "SUMMARY (check): $nruns run(s) recorded; $changes step(s) of the newest would be reversed. Nothing was changed."
-  else say "SUMMARY: $nruns run(s) reversed, $changes step(s). Open a new terminal."; fi
+RUNS
+  if [ "$CHECK" = 1 ]; then say "SUMMARY (check): $nruns run(s) recorded; $changes step(s) of the newest would be reversed. Nothing was changed."; exit 0; fi
+  if [ "$failed" -gt 0 ]; then
+    say "SUMMARY: $failed step(s) FAILED, so the undo stopped there and kept its record ($(show "$U")). Fix what is named above, then run install/link --undo again: it goes on from the step that failed."
+    exit 1
+  fi
+  say "SUMMARY: $nruns run(s) reversed, $changes step(s). Open a new terminal."
   exit 0
 fi
 
