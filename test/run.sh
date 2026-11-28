@@ -182,12 +182,20 @@ F="$T/fake"; mkdir -p "$F" "$T/project/docs" "$T/other"
 cat >"$F/kitty" <<EOF
 #!/bin/sh
 echo "kitty \$*" >>"$F/log"
-while [ \$# -gt 0 ]; do case "\$1" in --listen-on) touch "$F/open-\$(basename "\${2#unix:}")" ;; esac; shift; done
+while [ \$# -gt 0 ]; do
+  case "\$1" in
+    --listen-on) touch "$F/open-\$(basename "\${2#unix:}")" ;;
+    # like the window's first pane: it hands the window's public key to the launcher, in the team's state
+    _pane) mkdir -p "\$HOME/.local/state/team/\$2" && echo "fake-key-\$2" >"\$HOME/.local/state/team/\$2/public-key" ;;
+  esac
+  shift
+done
 EOF
 cat >"$F/kitten" <<EOF
 #!/bin/sh
 sock="\$(basename "\${3#unix:}")"
-case "\$4" in
+cmd="\$4"; [ "\$4" = --password-file ] && cmd="\$6"   # the launcher gives every call the team's password file
+case "\$cmd" in
   ls) [ -e "$F/open-\$sock" ] ;;
   close-window) rm -f "$F/open-\$sock" ;;
   *) [ -e "$F/open-\$sock" ] && echo "kitten \$*" >>"$F/log" ;;
@@ -203,7 +211,7 @@ team up broken "$T/project" --template "$T/bad.template" >"$T/team-bad-template.
 expect "a template with a line it does not know is refused BEFORE anything is made: no state, no number taken" '[ "$rb" = 1 ] && has "unknown line in the template" "$T/team-bad-template.out" && [ ! -e "$S/broken" ]'
 team up app "$T/project" >"$T/team-up.out" 2>&1
 expect "team up makes the team's state: its folder, its template, the number 1, an id for each session" '[ "$(cat "$S/app/folder")" = "$T/project" ] && [ "$(cat "$S/app/index")" = 1 ] && [ "$(wc -l <"$S/app/sessions.tsv" | tr -d " ")" = 5 ] && [ "$(awk -F"\t" "NF==2 && \$2 ~ /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\$/" "$S/app/sessions.tsv" | wc -l | tr -d " ")" = 5 ] && [ "$(cut -f2 "$S/app/sessions.tsv" | sort -u | wc -l | tr -d " ")" = 5 ]'
-expect "the window is asked for with its own socket and the splits layout, and its first pane waits in the launcher" 'has "^kitty .*allow_remote_control=socket-only .*enabled_layouts=splits,stack --listen-on unix:.*kitty-team-app.sock .*--directory $T/project .*bin/team _pane app lead$" "$F/log"'
+expect "the window is asked for with its own socket and the splits layout, and its first pane waits in the launcher" 'has "^kitty .*allow_remote_control=password .*enabled_layouts=splits,stack --listen-on unix:.*kitty-team-app.sock .*--directory $T/project .*bin/team _pane app lead$" "$F/log"'
 expect "five panes are placed row by row in three columns" '[ "$(grep -c "^kitten .* launch " "$F/log")" = 4 ] && has "launch --next-to=id:1 --location=vsplit --bias=66 .*_pane app builder-1$" "$F/log" && has "launch --next-to=id:2 --location=vsplit --bias=50 .*_pane app builder-2$" "$F/log" && has "launch --next-to=id:1 --location=hsplit --bias=50 .*_pane app builder-3$" "$F/log" && has "launch --next-to=id:2 --location=hsplit --bias=50 .*_pane app reviewer$" "$F/log"'
 team up app >"$T/team-up-again.out" 2>&1; r2=$?
 expect "a second window of an open team is refused" '[ "$r2" = 1 ] && has "already open" "$T/team-up-again.out"'
