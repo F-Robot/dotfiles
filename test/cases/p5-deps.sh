@@ -2,7 +2,7 @@
 # test/run.sh, which gives it expect, has, lnk, snapshot, REPO, T, H and BARE. Every check runs in made-up home
 # folders, with fake package managers where one is called: nothing is installed and nothing is fetched.
 
-CASE_EXPECT=48
+CASE_EXPECT=49
 
 # ---- an --undo that cannot finish keeps its record, says FAILED, ends non-zero; the next --undo finishes it ----
 H8="$T/home8"; mkdir -p "$H8/.config/kitty"; echo old >"$H8/.config/kitty/kitty.conf"; echo "export MINE=1" >"$H8/.zshrc"
@@ -127,7 +127,7 @@ expect "each POSIX script has a function for every special the list gives it" '[
 expect "no special function is left in a POSIX script that the list no longer names" '[ -z "$(for s in $(sed -n "s/^special_\([a-z_]*\)() .*/\1/p" "$REPO/deps/dependencies-macos.zsh"); do awk -F"\t" -v s="special:$s" "index(\$4, s)==1{f=1} END{exit f?0:1}" "$L" || echo "macos:$s"; done; for s in $(sed -n "s/^special_\([a-z_]*\)() .*/\1/p" "$REPO/deps/dependencies-debian.bash"); do awk -F"\t" -v s="special:$s" "index(\$5, s)==1{f=1} END{exit f?0:1}" "$L" || echo "debian:$s"; done)" ]'
 expect "the editor's rows hold both optional providers of its health check (node and python)" 'has "^node provider	editor	" "$L" && has "^python provider	editor	.*py:pynvim.*	optional	" "$L"'
 expect "every special that downloads or pipes into a shell names its version in the pin field, and every pin is a version" '[ -z "$(awk -F"\t" "!/^#/ && NF==9 && (\$4 ~ /^special:(nvm|node|uv|claude)\$/ || \$5 ~ /^special:(starship|fzf|lazygit|nvm|node|uv|bun|kitty|neovim|nerd_font|gitleaks|delta|tree_sitter|stylua|zoxide|atuin|yq|claude)\$/) && \$7 !~ /^(bun-)?v?[0-9]+\.[0-9]+(\.[0-9]+)?\$/" "$L")" ] && [ -z "$(awk -F"\t" "!/^#/ && NF==9 && \$7 != \"-\" && \$7 !~ /^(bun-)?v?[0-9]+\.[0-9]+(\.[0-9]+)?\$/" "$L")" ]'
-expect "node is pinned to 26, the active long-term line, and its check names the same version as its pin" 'awk -F"\t" "\$1==\"node\" {exit !(\$7 ~ /^v26\./ && index(\$3, \$7 \"/bin/node\") > 0)}" "$L"'
+expect "node is pinned to 26, the active long-term line, and its check names the same version as its pin" 'awk -F"\t" "\$1==\"node\" {f=1; ok=(\$7 ~ /^v26\./ && index(\$3, \$7 \"/bin/node\") > 0)} END{exit !(f && ok)}" "$L"'
 DEPS_TEST=1 zsh "$REPO/deps/dependencies-macos.zsh" --check >"$T/p5-deps-mac.out" 2>&1; p5_rc_mac=$?
 DEPS_TEST=1 /bin/bash "$REPO/deps/dependencies-debian.bash" --check >"$T/p5-deps-deb.out" 2>&1; p5_rc_deb=$?
 expect "both POSIX scripts report with --check and install nothing" '[ "$p5_rc_mac" -le 1 ] && [ "$p5_rc_deb" -le 1 ] && has "^SUMMARY \(check\): .* Nothing was installed" "$T/p5-deps-mac.out" && has "^SUMMARY \(check\): .* Nothing was installed" "$T/p5-deps-deb.out" && ! has "^BAD ROW" "$T/p5-deps-mac.out" && ! has "^BAD ROW" "$T/p5-deps-deb.out"'
@@ -165,7 +165,7 @@ p5_dots update --dry-run >"$D13/dry-node.out" 2>&1
 expect "dots update installs the node the list pins when it is not there (a dry run says nvm install with the pin)" 'has "nvm install $(awk -F"\t" "\$1==\"node\"{print \$7}" "$REPO/deps/list.tsv")" "$D13/dry-node.out"'
 
 # ---- two node lines: 26 the default, the newest 24 beside it for a folder whose .nvmrc names 24 ----
-expect "the list pins a second node, the 24 line, installed beside the default and never made it; its check names its pin" 'awk -F"\t" "\$1==\"node 24\" {f=1; exit !(\$7 ~ /^v24\./ && \$4 == \"special:node:beside\" && \$5 == \"special:node:beside\" && index(\$3, \$7 \"/bin/node\") > 0)} END{exit !f}" "$REPO/deps/list.tsv"'
+expect "the list pins a second node, the 24 line, installed beside the default and never made it; its check names its pin" 'awk -F"\t" "\$1==\"node 24\" {f=1; ok=(\$7 ~ /^v24\./ && \$4 == \"special:node:beside\" && \$5 == \"special:node:beside\" && index(\$3, \$7 \"/bin/node\") > 0)} END{exit !(f && ok)}" "$REPO/deps/list.tsv"'
 D15="$T/node15"; mkdir -p "$D15/home/.nvm"
 printf 'nvm() { echo "nvm $*" >>"%s/nvm.log"; [ "$1" = install ] && mkdir -p "$NVM_DIR/versions/node/$2/bin" && : >"$NVM_DIR/versions/node/$2/bin/node"; return 0; }\n' "$D15" >"$D15/home/.nvm/nvm.sh"
 { printf 'node\tshell\tpath:.nvm/versions/node/v26.13.1/bin/node\tspecial:node\tspecial:node\t-\tv26.13.1\trequired\ta test row\n'
@@ -193,3 +193,6 @@ expect "dots update moves fzf's git copy to the list's pin (a tag), never pulls 
 # ---- dots update --plugins: the one way that moves the editor's plugin pins, and it says so ----
 : >"$D13/calls.log"; p5_dots update --plugins >"$D13/update-plugins.out" 2>&1
 expect "dots update --plugins moves the editor's plugins (Lazy! sync) and says the lock changed and must be committed" 'has "^nvim --headless \\+Lazy! sync \\+qa$" "$D13/calls.log" && ! has "Lazy! restore" "$D13/calls.log" && has "lazy-lock.json changed" "$D13/update-plugins.out" && has "commit" "$D13/update-plugins.out"'
+
+# ---- PowerShell on macOS is Homebrew's formula (its cask is gone; only a preview cask is left) ----
+expect "the powershell row takes Homebrew's powershell formula on macOS, not a cask" 'awk -F"\t" "\$1==\"powershell\" {f=1; ok=(\$4 == \"brew:powershell\")} END{exit !(f && ok)}" "$REPO/deps/list.tsv"'

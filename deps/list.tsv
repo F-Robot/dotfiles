@@ -34,7 +34,7 @@ unzip	core	unzip	system	apt:unzip	-	-	required	the editor's tool installer unpac
 gnupg	core	gpg	brew:gnupg	apt:gnupg	winget:GnuPG.GnuPG	-	required	signed tags (NPM_CONFIG_SIGN_GIT_TAG); package keys on Debian
 zsh	core	zsh	system	apt:zsh	-	-	required	the shell of shell/zsh
 bash completion	core	path:.local/share/bash-completion|path:/usr/share/bash-completion/bash_completion	-	apt:bash-completion	-	-	optional	shell/bash/completion.sh reads it where it is
-powershell	core	pwsh>=7.4.0	cask:powershell	special:powershell	winget:Microsoft.PowerShell	-	optional	the third shell (shell/powershell; on Windows its own); Debian takes it from Microsoft's repository
+powershell	core	pwsh>=7.4.0	brew:powershell	special:powershell	winget:Microsoft.PowerShell	-	optional	the third shell (shell/powershell; on Windows its own): Homebrew's formula on macOS (its cask is gone), Microsoft's repository on Debian
 
 # ---- shell: what the shared aliases, exports and the prompt call ----
 starship	shell	starship	brew:starship	special:starship	winget:Starship.Starship	v1.27.0	required	the prompt of every shell (shell/shared/tools.sh)
