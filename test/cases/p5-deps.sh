@@ -2,7 +2,7 @@
 # test/run.sh, which gives it expect, has, lnk, snapshot, REPO, T, H and BARE. Every check runs in made-up home
 # folders, with fake package managers where one is called: nothing is installed and nothing is fetched.
 
-CASE_EXPECT=67
+CASE_EXPECT=69
 
 # ---- an --undo that cannot finish keeps its record, says FAILED, ends non-zero; the next --undo finishes it ----
 H8="$T/home8"; mkdir -p "$H8/.config/kitty"; echo old >"$H8/.config/kitty/kitty.conf"; echo "export MINE=1" >"$H8/.zshrc"
@@ -271,3 +271,16 @@ expect "with no Homebrew copy installed, a SHADOW line says first: brew install,
 env -i HOME="$D19/home" PATH="$D19/hand:$D19/hand:$D19/prefix/bin:$BARE" HOMEBREW_PREFIX="$D19/prefix" DEPS_TEST=1 DEPS_NO_BREW=1 DEPS_LIST="$D19/list.tsv" zsh "$REPO/deps/dependencies-macos.zsh" --check >"$D19/twice.out" 2>&1
 env -i HOME="$D19/home" PATH="$D19/hand:$D19/hand:$D19/prefix/bin:$BARE" HOMEBREW_PREFIX="$D19/prefix" DOTS_OS=macos /bin/bash "$REPO/bin/dots" doctor >"$D19/twice-doc.out" 2>&1
 expect "a folder named twice on the PATH gives one SHADOW line (the check and doctor)" '[ "$(grep -c "^SHADOW .*$D19/hand/gs" "$D19/twice.out")" = 1 ] && [ "$(grep -c "^SHADOW .*$D19/hand/gs" "$D19/twice-doc.out")" = 1 ]'
+
+# ---- the check reads the person's PATH, not its own: a fake brew's shellenv puts Homebrew's folder FIRST in the
+# script's own PATH, as the real one does; the hand-built gs before it on the person's PATH is still named ----
+D21="$T/gs21"; mkdir -p "$D21/hand" "$D21/prefix/bin" "$D21/home"
+printf '#!/bin/sh\necho 10.06.0\n' >"$D21/hand/gs"; printf '#!/bin/sh\necho 10.08.0\n' >"$D21/prefix/bin/gs"
+printf '#!/bin/sh\n[ "$1" = shellenv ] && printf "export HOMEBREW_PREFIX=\\"%s\\"; export PATH=\\"%s/bin:\\$PATH\\";\\n"\nexit 0\n' "$D21/prefix" "$D21/prefix" >"$D21/prefix/bin/brew"
+chmod +x "$D21/hand/gs" "$D21/prefix/bin/gs" "$D21/prefix/bin/brew"
+env -i HOME="$D21/home" PATH="$D21/hand:$D21/prefix/bin:$BARE" DEPS_TEST=1 DEPS_BREW="$D21/prefix/bin/brew" DEPS_LIST="$D19/list.tsv" zsh "$REPO/deps/dependencies-macos.zsh" --check >"$D21/mac.out" 2>&1
+expect "with Homebrew's folder first in the script's own PATH, the check still names the gs before it on the person's PATH" 'has "^ok        ghostscript  10\.08\.0  \(brew\)" "$D21/mac.out" && has "^SHADOW    gs: $D21/hand/gs .*before Homebrew.s" "$D21/mac.out"'
+# ---- dots doctor writes no file of its own in the temporary folder ----
+mkdir -p "$D21/tmp"
+env -i HOME="$D21/home" PATH="$D21/hand:$D21/prefix/bin:$BARE" HOMEBREW_PREFIX="$D21/prefix" TMPDIR="$D21/tmp" DOTS_OS=macos /bin/bash "$REPO/bin/dots" doctor >"$D21/doctor.out" 2>&1
+expect "dots doctor writes no file of its own in the temporary folder (no guessable name; .NET's own folder, when pwsh runs, is not dots's)" '[ -z "$(ls -A "$D21/tmp" | grep -v "^\.dotnet$")" ] && has "^SHADOW .*$D21/hand/gs" "$D21/doctor.out"'

@@ -218,7 +218,7 @@ doctor() {
   # is named, with the exact command to move it aside by hand (dots never moves or removes it).
   hb="${HOMEBREW_PREFIX:-/opt/homebrew}/bin"
   if [ "$OS" = macos ] && case ":$PATH:" in *":$hb:"*) true ;; *) false ;; esac; then
-    awk -F'\t' '!/^#/ && NF==9 && $4 ~ /^(brew|cask):/ {c=$3; sub(/\|.*/, "", c); sub(/>=.*/, "", c); if (c !~ /:/) print c, $4}' "$REPO/deps/list.tsv" | sort -u >"${TMPDIR:-/tmp}/dots-rows.$$"
+    # The rows come from a here-document of the list, so dots writes no temporary file of its own.
     while read -r c how; do
       ifs="$IFS"; IFS=:; seen=":"
       for d in $PATH; do
@@ -238,8 +238,9 @@ doctor() {
         fi
       done
       IFS="$ifs"
-    done <"${TMPDIR:-/tmp}/dots-rows.$$"
-    rm -f "${TMPDIR:-/tmp}/dots-rows.$$"
+    done <<ROWS
+$(awk -F'\t' '!/^#/ && NF==9 && $4 ~ /^(brew|cask):/ {c=$3; sub(/\|.*/, "", c); sub(/>=.*/, "", c); if (c !~ /:/) print c, $4}' "$REPO/deps/list.tsv" | sort -u)
+ROWS
   fi
   # A command found twice on the PATH: the first one wins, the second is never run.
   for f in $(printf '%s\n' "$PATH" | tr ':' '\n' | awk '!seen[$0]++' | while IFS= read -r p; do [ -d "$p" ] && ls "$p" 2>/dev/null; done | sort | uniq -d); do

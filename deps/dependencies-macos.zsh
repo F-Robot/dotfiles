@@ -35,7 +35,8 @@ say() { print -r -- "$@" }
 load_brew() {
   local b
   [[ -n ${DEPS_NO_BREW:-} ]] && return 1
-  for b in /opt/homebrew/bin/brew /usr/local/bin/brew; do
+  local test_brew=""; [[ -n ${DEPS_TEST:-} ]] && test_brew=${DEPS_BREW:-}     # the tests name a made-up brew
+  for b in $test_brew /opt/homebrew/bin/brew /usr/local/bin/brew; do
     if [[ -x $b ]]; then eval "$($b shellenv zsh)"; return 0; fi
   done
   return 1
