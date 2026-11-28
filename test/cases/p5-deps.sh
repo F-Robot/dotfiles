@@ -2,7 +2,7 @@
 # test/run.sh, which gives it expect, has, lnk, snapshot, REPO, T, H and BARE. Every check runs in made-up home
 # folders, with fake package managers where one is called: nothing is installed and nothing is fetched.
 
-CASE_EXPECT=14
+CASE_EXPECT=17
 
 # ---- an --undo that cannot finish keeps its record, says FAILED, ends non-zero; the next --undo finishes it ----
 H8="$T/home8"; mkdir -p "$H8/.config/kitty"; echo old >"$H8/.config/kitty/kitty.conf"; echo "export MINE=1" >"$H8/.zshrc"
@@ -71,3 +71,16 @@ rm -rf "$D11/home"; mkdir -p "$D11/home"; : >"$D11/curl.log"; : >"$D11/uv.log"
 p5_env11 /bin/bash "$REPO/deps/dependencies-debian.bash" >"$D11/deb.out" 2>&1
 expect "Debian: the same: uv from its own installer at the row's version, then pre-commit through it" 'has "^https://astral.sh/uv/0.13.10/install.sh$" "$D11/curl.log" && has "^uv tool install pre-commit$" "$D11/uv.log" && has "installed: pre-commit" "$D11/deb.out"'
 expect "the list holds pre-commit as a required row through uv, and the editor's python provider through uv on macOS" 'has "^pre-commit	work	pre-commit	special:uv_tool:pre-commit	special:uv_tool:pre-commit	required	" "$REPO/deps/list.tsv" && has "^python provider	editor	[^	]*	special:uv_tool:pynvim	" "$REPO/deps/list.tsv" && ! has "^special_pynvim\(\)" "$REPO/deps/dependencies-macos.zsh"'
+
+# ---- the new links, in a copy of the repository that holds what they point at: the small tools' folders, readline's
+# file, the dots command; and PowerShell's profile on macOS and Linux, a two-line stub like the shells' start files ----
+C12="$T/copy-links"; H12="$T/home12"; mkdir -p "$H12"; cp -R "$REPO" "$C12"
+mkdir -p "$C12/config/bat" "$C12/config/fd" "$C12/config/ripgrep" "$C12/config/lsd" "$C12/config/readline" "$C12/shell/powershell"
+: >"$C12/config/readline/inputrc"; : >"$C12/shell/powershell/profile.ps1"; [ -e "$C12/bin/dots" ] || : >"$C12/bin/dots"
+snapshot "$H12" >"$T/h12.before"
+bash "$C12/install/link" --no-plugins --home "$H12" >"$T/h12.out" 2>&1
+expect "the small tools' folders, readline's file and the dots command are links into the repository" '[ "$(readlink "$H12/.config/bat")" = "$C12/config/bat" ] && [ "$(readlink "$H12/.config/fd")" = "$C12/config/fd" ] && [ "$(readlink "$H12/.config/ripgrep")" = "$C12/config/ripgrep" ] && [ "$(readlink "$H12/.config/lsd")" = "$C12/config/lsd" ] && [ "$(readlink "$H12/.inputrc")" = "$C12/config/readline/inputrc" ] && [ "$(readlink "$H12/.local/bin/dots")" = "$C12/bin/dots" ]'
+P12="$H12/.config/powershell/Microsoft.PowerShell_profile.ps1"
+expect "PowerShell's profile is a two-line stub that dot-sources the repository's profile, in a folder made for it" '[ -f "$P12" ] && [ ! -L "$P12" ] && [ "$(wc -l <"$P12" | tr -d " ")" = 2 ] && [ "$(sed -n 2p "$P12")" = ". \"$C12/shell/powershell/profile.ps1\"" ]'
+bash "$C12/install/link" --no-plugins --home "$H12" --undo >"$T/h12-undo.out" 2>&1
+expect "their --undo leaves the home as it was, the profile's folder too" 'snapshot "$H12" | cmp -s - "$T/h12.before"'
