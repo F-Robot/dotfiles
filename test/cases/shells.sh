@@ -178,7 +178,12 @@ rl_menu_block() {
 expect "shift+tab: zsh's completion menu goes back one choice, and in insert mode it starts the menu from the end" '[ "$(k menuselect "^[[Z")" = reverse-menu-complete ] && [ "$(k viins "^[[Z")" = reverse-menu-complete ]'
 expect "shift+tab: with fzf-tab, its list moves down on Tab and up on shift+tab (said in plugins.zsh, inside fzf-tab's block)" 'awk "/fzf-tab.plugin.zsh/{f=1} f && /^fi/{f=0} f && /zstyle .:fzf-tab:\\*. fzf-bindings .tab:down. .btab:up./{ok=1} END{exit !ok}" "$REPO/shell/zsh/plugins.zsh"'
 expect "shift+tab: the readline file cycles with Tab and goes back with shift+tab, in vi insert mode, inside a readline 7.0 block" 'rl_menu_block'
-expect "shift+tab: macOS's bash 3.2 skips that block: Tab still lists the choices, no complaint" '[ "$(rl_tab /bin/bash)" = "\"\\C-i\": complete" ]'
+OB=""; for b in /bin/bash /usr/bin/bash; do [ -x "$b" ] && [ "$("$b" -c 'echo ${BASH_VERSINFO[0]}')" = 3 ] && OB="$b" && break; done
+if [ -n "$OB" ]; then
+  expect "shift+tab: macOS's bash 3.2 skips that block: Tab still lists the choices, no complaint" '[ "$(rl_tab "$OB")" = "\"\\C-i\": complete" ]'
+else
+  pass "shift+tab: macOS's bash 3.2 skips that block (SKIPPED: no bash 3.2 here)"
+fi
 NB=""; for b in /opt/homebrew/bin/bash /usr/local/bin/bash /usr/bin/bash /bin/bash; do [ -x "$b" ] && [ "$("$b" -c 'echo ${BASH_VERSINFO[0]}')" -ge 5 ] 2>/dev/null && NB="$b" && break; done
 if [ -n "$NB" ]; then
   expect "shift+tab: a bash 5 binds Tab to menu-complete and shift+tab to menu-complete-backward, no complaint" '[ "$(rl_tab "$NB" | sort | tr "\n" " ")" = "\"\\C-i\": menu-complete \"\\e[Z\": menu-complete-backward " ]'
