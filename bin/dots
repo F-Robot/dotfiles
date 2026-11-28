@@ -218,18 +218,27 @@ doctor() {
   # is named, with the exact command to move it aside by hand (dots never moves or removes it).
   hb="${HOMEBREW_PREFIX:-/opt/homebrew}/bin"
   if [ "$OS" = macos ] && case ":$PATH:" in *":$hb:"*) true ;; *) false ;; esac; then
-    for c in $(awk -F'\t' '!/^#/ && NF==9 && $4 ~ /^(brew|cask):/ {c=$3; sub(/\|.*/, "", c); sub(/>=.*/, "", c); if (c !~ /:/) print c}' "$REPO/deps/list.tsv" | sort -u); do
+    awk -F'\t' '!/^#/ && NF==9 && $4 ~ /^(brew|cask):/ {c=$3; sub(/\|.*/, "", c); sub(/>=.*/, "", c); if (c !~ /:/) print c, $4}' "$REPO/deps/list.tsv" | sort -u >"${TMPDIR:-/tmp}/dots-rows.$$"
+    while read -r c how; do
       ifs="$IFS"; IFS=:
       for d in $PATH; do
         [ "$d" = "$hb" ] && break
         if [ -x "$d/$c" ] && [ ! -d "$d/$c" ]; then
+          failed=$((failed+1))
+          # The move is printed only when Homebrew's copy is installed: otherwise no printed line could leave the tool
+          # missing; the line says to install Homebrew's first.
+          if [ ! -x "$hb/$c" ]; then
+            case "$how" in cask:*) inst="brew install --cask ${how#cask:}" ;; *) inst="brew install ${how#brew:}" ;; esac
+            say "SHADOW $c: $d/$c answers, and Homebrew's is not installed: first: $inst (then run dots doctor again)"
+            continue
+          fi
           sud=""; [ -w "$d" ] || sud="sudo "
           say "SHADOW $c: $d/$c answers before Homebrew's $hb/$c. To let Homebrew's answer, move it aside by hand: ${sud}mv $d/$c $d/$c.before-homebrew"
-          failed=$((failed+1))
         fi
       done
       IFS="$ifs"
-    done
+    done <"${TMPDIR:-/tmp}/dots-rows.$$"
+    rm -f "${TMPDIR:-/tmp}/dots-rows.$$"
   fi
   # A command found twice on the PATH: the first one wins, the second is never run.
   for f in $(printf '%s\n' "$PATH" | tr ':' '\n' | awk '!seen[$0]++' | while IFS= read -r p; do [ -d "$p" ] && ls "$p" 2>/dev/null; done | sort | uniq -d); do
