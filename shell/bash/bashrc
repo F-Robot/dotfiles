@@ -1,6 +1,7 @@
 # shell/bash/bashrc: THE ROOT FILE FOR BASH (3.2, the one macOS ships, and later). The home's ~/.bashrc is a
-# one-line stub that reads this file (the link script writes it); ~/.bash_profile reads ~/.bashrc. First what
-# both shells share, then what is bash's own, then this machine's untracked file.
+# one-line stub that reads this file (the link script writes it); ~/.bash_profile reads ~/.bashrc. First what every
+# shell needs (the environment, the PATH, node), then, for a person at a terminal only (shell/shared/person.sh),
+# what changes how commands behave; then this machine's untracked file.
 # The repository finds its own place: no path of any machine is written here.
 
 DOTFILES="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)"
@@ -9,22 +10,38 @@ DOTFILES_SHELL=bash
 
 . "$DOTFILES/shell/shared/env.sh"
 . "$DOTFILES/shell/shared/path.sh"
+. "$DOTFILES/shell/shared/node.sh"
 
-# A bash that runs a script stops here: it has the environment and the PATH, and needs no more.
+# A bash that runs a script stops here: it has the environment, the PATH and node, and needs no more.
 case $- in
   *i*) ;;
   *) return 0 ;;
 esac
 
-. "$DOTFILES/shell/bash/options.sh"
-. "$DOTFILES/shell/shared/aliases.sh"
-. "$DOTFILES/shell/shared/functions.sh"
-. "$DOTFILES/shell/shared/tools.sh"
-. "$DOTFILES/shell/bash/history.sh"
-. "$DOTFILES/shell/bash/completion.sh"
-. "$DOTFILES/shell/bash/aliases.sh"
+. "$DOTFILES/shell/shared/person.sh"
 
-# This machine's own lines (tokens, a name, an address, a path of this machine). Not in git.
+if [ -n "$DOTFILES_IS_PERSON" ]; then
+  . "$DOTFILES/shell/bash/options.sh"
+  . "$DOTFILES/shell/shared/aliases.sh"
+  if [ -r "$DOTFILES/shell/shared/git.sh" ]; then
+    . "$DOTFILES/shell/shared/git.sh"
+  fi
+  . "$DOTFILES/shell/shared/functions.sh"
+  . "$DOTFILES/shell/shared/tools.sh"
+  . "$DOTFILES/shell/bash/completion.sh"
+  . "$DOTFILES/shell/shared/hooks.sh"
+  . "$DOTFILES/shell/bash/history.sh"          # last: its prompt command runs after the prompt's own
+  . "$DOTFILES/shell/bash/aliases.sh"
+fi
+
+# This machine's own lines (tokens, a name, an address, a path of this machine). Not in git. Read by every shell:
+# a line meant for a person only goes inside `if [ -n "$DOTFILES_IS_PERSON" ]` (see shell/local.example.sh).
 if [ -r "$DOTFILES/local.sh" ]; then
   . "$DOTFILES/local.sh"
+  if [ -n "$DOTFILES_IS_PERSON" ]; then
+    case "$(command ls -ld "$DOTFILES/local.sh")" in
+      -???------*) ;;
+      *) echo "dotfiles: local.sh can be read by others: chmod 600 \"$DOTFILES/local.sh\"" >&2 ;;
+    esac
+  fi
 fi
