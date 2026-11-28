@@ -141,7 +141,9 @@ special_node() {   # the pin: the node version. Made nvm's default, or, with "be
   load_node
   have nvm || { say "    nvm is not loaded: the row above must succeed first"; return 1 }
   nvm install "${PIN:?the row names no pin}" || return 1
-  if [[ ${1:-} != beside ]]; then nvm alias default "$PIN"; fi
+  # nvm install also switches this script's own node to the one installed: a node beside the default hands the
+  # rows after it (npm's) back to the default, so their packages land in the node a new shell runs.
+  if [[ ${1:-} != beside ]]; then nvm alias default "$PIN"; else nvm use default >/dev/null; fi
 }
 special_msodbcsql() {
   # Homebrew loads a non-official tap's code only once it is trusted (its Tap Trust page, since Homebrew 6): the
