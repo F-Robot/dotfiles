@@ -1,4 +1,17 @@
+# config/lazygit/config.yml, for lazygit 0.64 or later. 0.64 renamed git.pagers to git.diffRenderers and rewrites a
+# file that still has the old key, in place; this file already holds the new one, so it never changes by itself.
 git:
-  pagers:
+  diffRenderers:
     - colorArg: always
-      pager: delta --dark --paging=never
+      command: delta --dark --paging=never
+gui:
+  nerdFontsVersion: "3"
+  showFileTree: true
+os:
+  editPreset: nvim
+customCommands:
+  - key: <c-f>
+    context: global
+    description: fetch every remote and prune what is gone (a plain fetch takes the upstream only)
+    command: git fetch --all --prune
+    loadingText: fetching every remote

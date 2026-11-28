@@ -1,0 +1,3 @@
+# config/bat/config: one flag a line (bat --config-file shows where bat reads it).
+# The terminal's own colours, as delta's syntax-theme.
+--theme=ansi

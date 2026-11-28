@@ -1,0 +1,6 @@
+# config/lsd/config.yaml: lsd reads $XDG_CONFIG_HOME/lsd/config.yaml.
+icons:
+  when: auto
+date: '+%Y-%m-%d %H:%M'
+sorting:
+  dir-grouping: first

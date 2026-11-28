@@ -1,0 +1,2 @@
+# config/fd/ignore: fd's global ignore file ($XDG_CONFIG_HOME/fd/ignore). With --hidden, fd lists .git otherwise.
+.git/

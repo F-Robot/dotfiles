@@ -1,0 +1,5 @@
+# config/ripgrep/config: one flag a line; rg reads it only through RIPGREP_CONFIG_PATH.
+# Every rg in the shell reads it, the editor's search and scripts too: a script that needs exact
+# matching passes --no-config.
+--smart-case
+--glob=!.git/*

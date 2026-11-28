@@ -1,9 +1,16 @@
+# delta: git's pager, and the colours of git add -p (its --color-only changes no line).
+[core]
+	pager = delta
+
+[interactive]
+	diffFilter = delta --color-only
+
 [delta]
 	side-by-side = true
 	syntax-theme = ansi
 	navigate = true
 	hunk-header-style = omit
 	file-decoration-style = omit
-	line-numbers-left-format =  {np:>4} 
-	line-numbers-right-format =  {np:>4} 
+	line-numbers-left-format = " {nm:>4} "
+	line-numbers-right-format = " {np:>4} "
 	wrap-max-lines = 0
