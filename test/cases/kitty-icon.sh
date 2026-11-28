@@ -1,7 +1,7 @@
 # test/cases/kitty-icon.sh: kitty's app icon, the same as the system's Terminal (macOS).
 # Sourced by test/run.sh (bash 3.2 or later): it has $REPO, $T, $BARE, expect, pass, fail and has to hand. Its homes
 # are under $T; the real home folder is never touched.
-CASE_EXPECT=6
+CASE_EXPECT=7
 KI="$T/kitty-icon"; mkdir -p "$KI"
 ki() { env -i HOME="$KI/home" PATH="$BARE" XDG_CONFIG_HOME="$KI/config" "$@"; }
 
@@ -27,6 +27,11 @@ expect "run again it changes nothing; when Terminal's icon changes (a system upd
 ki KITTY_ICON_SOURCE="$KI/no-such.icns" sh "$REPO/install/kitty-icon" >"$KI/none.out" 2>&1; ki_none=$?
 expect "with no Terminal icon to copy, it does nothing, says so in one line, and succeeds" \
   '[ "$ki_none" = 0 ] && [ "$(grep -c "" "$KI/none.out")" = 1 ] && has "^skip " "$KI/none.out" && [ ! -e "$KI/config/kitty/kitty.app.icns.new" ]'
+
+# kitty's own first choice of folder: KITTY_CONFIG_DIRECTORY, when it is set, before XDG_CONFIG_HOME.
+env -i HOME="$KI/home" PATH="$BARE" XDG_CONFIG_HOME="$KI/config2" KITTY_CONFIG_DIRECTORY="$KI/kcd" KITTY_ICON_SOURCE="$KI/Terminal.icns" sh "$REPO/install/kitty-icon" >"$KI/kcd.out" 2>&1; ki_kcd=$?
+expect "with KITTY_CONFIG_DIRECTORY set, the icon goes there, as kitty looks, and nothing goes under XDG_CONFIG_HOME" \
+  '[ "$ki_kcd" = 0 ] && cmp -s "$KI/Terminal.icns" "$KI/kcd/kitty.app.icns" && [ ! -e "$KI/config2" ]'
 
 # This machine's own Terminal, read only: --check on a home of its own under $T.
 if [ "$(uname -s)" = Darwin ] && [ -r /System/Applications/Utilities/Terminal.app/Contents/Resources/Terminal.icns ]; then
