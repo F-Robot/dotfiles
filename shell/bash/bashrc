@@ -20,7 +20,13 @@ esac
 
 . "$DOTFILES/shell/shared/person.sh"
 
+if [ -n "$DOTFILES_IS_PERSON" ] && [ -n "${_DOTS_NVMRC_NOTE:-}" ]; then   # node.sh: a .nvmrc's version not installed
+  echo "dotfiles: $_DOTS_NVMRC_NOTE" >&2
+fi
+unset _DOTS_NVMRC_NOTE
+
 if [ -n "$DOTFILES_IS_PERSON" ]; then
+  . "$DOTFILES/shell/shared/env-person.sh"
   . "$DOTFILES/shell/bash/options.sh"
   . "$DOTFILES/shell/shared/aliases.sh"
   if [ -r "$DOTFILES/shell/shared/git.sh" ]; then

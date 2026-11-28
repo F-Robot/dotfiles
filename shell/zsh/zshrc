@@ -13,7 +13,13 @@ source "$DOTFILES/shell/shared/path.sh"
 source "$DOTFILES/shell/shared/node.sh"
 source "$DOTFILES/shell/shared/person.sh"
 
+if [[ -n $DOTFILES_IS_PERSON && -n ${_DOTS_NVMRC_NOTE:-} ]]; then   # node.sh: a .nvmrc's version not installed
+  print -u2 "dotfiles: $_DOTS_NVMRC_NOTE"
+fi
+unset _DOTS_NVMRC_NOTE
+
 if [[ -n $DOTFILES_IS_PERSON ]]; then
+  source "$DOTFILES/shell/shared/env-person.sh"
   source "$DOTFILES/shell/zsh/options.zsh"
   source "$DOTFILES/shell/zsh/keys.zsh"          # before tools.sh: the prompt wraps the cursor's vi hook
   source "$DOTFILES/shell/shared/aliases.sh"
