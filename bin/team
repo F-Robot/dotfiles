@@ -192,6 +192,7 @@ cmd_up() {
   valid_name $name || die "a team's name is small letters, digits and -: $name"
   s="$(socket_of $name)"
   (( ${#s} <= SOCKET_MAX )) || die "the window's socket path would be too long for this system (${#s} characters, at most $SOCKET_MAX): $s; choose a shorter team name, or set XDG_RUNTIME_DIR to a shorter folder."
+  socket_dir_ready   # refused here, before the team's state is made, like a refused template
   shift
   while (( $# )); do
     case $1 in
@@ -232,7 +233,7 @@ cmd_up() {
   k="$(kitten_cmd)" || die "kitty's kitten is not found (install kitty first)"
   s="$(socket_of $name)"
   if is_open $name; then die "the window of team $name is already open (socket $s). Close it first, or: team down $name"; fi
-  socket_dir_ready; [[ -e $s ]] && command rm -f "$s"
+  [[ -e $s ]] && command rm -f "$s"
   ensure_password "$dir"
   [[ -e $dir/public-key ]] && command rm -f "$dir/public-key"   # the old window's key; the new one writes its own
 
