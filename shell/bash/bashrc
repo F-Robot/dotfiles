@@ -8,6 +8,7 @@ DOTFILES="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)"
 export DOTFILES
 DOTFILES_SHELL=bash
 
+. "$DOTFILES/shell/shared/agent.sh"
 . "$DOTFILES/shell/shared/env.sh"
 . "$DOTFILES/shell/shared/path.sh"
 . "$DOTFILES/shell/shared/node.sh"

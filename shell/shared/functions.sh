@@ -17,6 +17,12 @@ if has_cmd trash; then
   }
 fi
 
+# rg: ripgrep with its own file (smart case, hidden files, no .git), for a person's searches only. Not an export:
+# an agent's program would inherit it and run its own searches with it.
+if [ -f "$XDG_CONFIG_HOME/ripgrep/config" ]; then
+  rg() { RIPGREP_CONFIG_PATH="$XDG_CONFIG_HOME/ripgrep/config" command rg "$@"; }
+fi
+
 # mkcd <folder>: make a folder (and its parents) and go into it.
 mkcd() { command mkdir -p -- "$1" && cd -- "$1"; }
 

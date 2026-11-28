@@ -1,6 +1,7 @@
 # shell/shared/env-person.sh: read by both shells for a PERSON only (shell/shared/person.sh). Exports that change
-# how a tool behaves: ripgrep's own file (smart case), fzf's lists and looks, less's options and keys, man through
-# the editor, npm's defaults, the compiler's colours. An agent's shell keeps every tool's default behaviour.
+# how a tool behaves: fzf's lists and looks, less's options and keys, man through the editor, npm's defaults, the
+# compiler's colours. An agent's shell keeps every tool's default behaviour: shell/shared/agent.sh takes away
+# these same names (keep its list equal to this file's exports).
 
 # man, through the editor
 export MANWIDTH='100'
@@ -33,10 +34,8 @@ export FZF_CTRL_T_COMMAND='fd --type f --hidden --exclude .git --color always'
 export FZF_CTRL_T_OPTS='--layout reverse --ansi'
 export FZF_CTRL_R_OPTS='--layout reverse --ansi'
 
-# ripgrep reads its own file only through this variable (and complains at every run when the file is missing)
-if [ -f "$XDG_CONFIG_HOME/ripgrep/config" ]; then
-  export RIPGREP_CONFIG_PATH="$XDG_CONFIG_HOME/ripgrep/config"
-fi
+# ripgrep's own file is given to a person's rg by a function (shell/shared/functions.sh), not by an export: an
+# agent's program would inherit the export and run its own searches with it.
 
 # OpenCode
 export OPENCODE_DISABLE_TERMINAL_TITLE='true'
