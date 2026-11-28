@@ -1,7 +1,7 @@
 # test/cases/p3-terminals.sh: the terminals (kitty, Windows Terminal) and the team launcher.
 # Sourced by test/run.sh (bash 3.2 or later): it has $REPO, $T, $BARE, expect, pass, fail and has to hand. It makes
 # its own folders under $T/p3 and never touches the real home folder.
-CASE_EXPECT=19
+CASE_EXPECT=21
 P3="$T/p3"; mkdir -p "$P3"
 # The windows' sockets need a SHORT folder (a socket's whole path must fit 104 bytes on macOS), so not under $T,
 # whose path can be long: a private folder of its own under /tmp, removed at the end of this file.
@@ -172,6 +172,14 @@ expect "a pane hands the window's public key to the launcher, in the team's stat
   '[ "$(cat "$KS/public-key")" = "key-from-the-pane" ] && [ "$(ls -l "$KS/public-key" | cut -c1-10)" = "-rw-------" ]'
 expect "a team's socket sits in the user's own short folder (XDG_RUNTIME_DIR here), made with mode 700" \
   'has "^kitty .*--listen-on unix:$P3RUN/run/kitty-team-keyed.sock " "$P3K/kitty.log" && [ "$(ls -ld "$P3RUN/run" | cut -c1-10)" = "drwx------" ]'
+# The sockets' folder is refused, before anything is made, when it is open to other users or is a link.
+mkdir -p "$P3RUN/open" "$P3RUN/mine"; chmod 755 "$P3RUN/open"; chmod 700 "$P3RUN/mine"; ln -s "$P3RUN/mine" "$P3RUN/link"
+p3k XDG_RUNTIME_DIR="$P3RUN/open" zsh "$REPO/bin/team" up open "$P3K/project" >"$P3K/open.out" 2>&1; p3_open=$?
+expect "a sockets' folder open to other users (mode 755) is refused, in one sentence, and nothing is made" \
+  '[ "$p3_open" = 1 ] && [ "$(grep -c "" "$P3K/open.out")" = 1 ] && has "open to other users" "$P3K/open.out" && [ ! -e "$P3K/home/.local/state/team/open" ] && ! grep -q "kitty-team-open" "$P3K/kitty.log" && [ -z "$(ls -A "$P3RUN/open")" ]'
+p3k XDG_RUNTIME_DIR="$P3RUN/link" zsh "$REPO/bin/team" up lnk "$P3K/project" >"$P3K/link.out" 2>&1; p3_link=$?
+expect "a sockets' folder that is a link (even to a folder of mode 700) is refused, in one sentence, and nothing is made" \
+  '[ "$p3_link" = 1 ] && [ "$(grep -c "" "$P3K/link.out")" = 1 ] && has "not this user.s own folder" "$P3K/link.out" && [ ! -e "$P3K/home/.local/state/team/lnk" ] && ! grep -q "kitty-team-lnk" "$P3K/kitty.log" && [ -z "$(ls -A "$P3RUN/mine")" ]'
 # Without XDG_RUNTIME_DIR the folder is /tmp/team-<uid>. A name long enough to pass the system's limit there is
 # refused at once, before anything is made (so this check creates nothing in /tmp either).
 P3LONGNAME="$(printf 'a%.0s' $(seq 1 90))"
