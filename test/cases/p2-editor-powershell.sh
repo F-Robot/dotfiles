@@ -113,7 +113,7 @@ fi
 expect "PowerShell: a cached start code is used only while its first line holds the program's key (its resolved path, size and date), so a tool that moves is never served from a stale cache" \
   'has "dotfiles-cache-key: \{0\} \{1\} \{2\}" "$p2_ps/path.ps1" && has "Get-Content -LiteralPath \\\$file -TotalCount 1\) -ne \\\$key" "$p2_ps/path.ps1" && [ -f "$REPO/test/powershell/cache.Tests.ps1" ]'
 expect "PowerShell: after local.ps1, a session that is not a person's takes away the aliases and functions it made or changed, and keeps its exports (the POSIX shells drop every alias after local.sh)" \
-  'awk "/local\\.ps1/{l=1} l && /DOTFILES_IS_PERSON/{p=1} p && /Remove-Item -LiteralPath \"(Alias|Function):/{f=1} END{exit !f}" "$p2_ps/profile.ps1"'
+  'awk "/local\\.ps1/{l=1} l && /DOTFILES_IS_PERSON/{p=1} p && /Get-ChildItem -Path .*\\| Where-Object .*\\| Remove-Item -Force/{f=1} END{exit !f}" "$p2_ps/profile.ps1" && ! grep -qE "Remove-Item -LiteralPath \"(Alias|Function):\\$" "$p2_ps/profile.ps1"'
 p2_pester="PowerShell: the Pester tests of test/powershell pass"
 if ! command -v pwsh >/dev/null 2>&1; then
   p2_pester="$p2_pester (SKIPPED: pwsh is not installed here)"; p2_pester_run=skip
