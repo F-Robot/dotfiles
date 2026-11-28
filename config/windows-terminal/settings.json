@@ -1,0 +1,48 @@
+{
+  "$schema": "https://aka.ms/terminal-profiles-schema",
+  "defaultProfile": "pwsh",
+  "copyOnSelect": false,
+  "alwaysShowTabs": false,
+  "showTabsInTitlebar": false,
+  "profiles": {
+    "defaults": {},
+    "list": []
+  },
+  "schemes": [],
+  "actions": [
+    { "command": "newTab", "id": "User.newTab" },
+    { "command": "closePane", "id": "User.closePane" },
+    { "command": { "action": "splitPane", "split": "right", "splitMode": "duplicate" }, "id": "User.splitRight" },
+    { "command": { "action": "splitPane", "split": "down", "splitMode": "duplicate" }, "id": "User.splitDown" },
+    { "command": "togglePaneZoom", "id": "User.togglePaneZoom" },
+    { "command": { "action": "moveFocus", "direction": "left" }, "id": "User.focusLeft" },
+    { "command": { "action": "moveFocus", "direction": "right" }, "id": "User.focusRight" },
+    { "command": { "action": "moveFocus", "direction": "up" }, "id": "User.focusUp" },
+    { "command": { "action": "moveFocus", "direction": "down" }, "id": "User.focusDown" },
+    { "command": { "action": "moveFocus", "direction": "previousInOrder" }, "id": "User.focusPrevious" },
+    { "command": { "action": "moveFocus", "direction": "nextInOrder" }, "id": "User.focusNext" },
+    { "command": { "action": "scrollUp", "rowsToScroll": 1 }, "id": "User.scrollLineUp" },
+    { "command": { "action": "scrollDown", "rowsToScroll": 1 }, "id": "User.scrollLineDown" },
+    { "command": "scrollUpPage", "id": "User.scrollPageUp" },
+    { "command": "scrollDownPage", "id": "User.scrollPageDown" },
+    { "command": "scrollToTop", "id": "User.scrollToTop" }
+  ],
+  "keybindings": [
+    { "keys": "ctrl+shift+t", "id": "User.newTab" },
+    { "keys": "ctrl+shift+w", "id": "User.closePane" },
+    { "keys": "ctrl+shift+enter", "id": "User.splitRight" },
+    { "keys": "ctrl+alt+shift+enter", "id": "User.splitDown" },
+    { "keys": "ctrl+shift+z", "id": "User.togglePaneZoom" },
+    { "keys": "ctrl+shift+h", "id": "User.focusLeft" },
+    { "keys": "ctrl+shift+l", "id": "User.focusRight" },
+    { "keys": "ctrl+shift+k", "id": "User.focusUp" },
+    { "keys": "ctrl+shift+j", "id": "User.focusDown" },
+    { "keys": "ctrl+shift+[", "id": "User.focusPrevious" },
+    { "keys": "ctrl+shift+]", "id": "User.focusNext" },
+    { "keys": "ctrl+shift+y", "id": "User.scrollLineUp" },
+    { "keys": "ctrl+shift+e", "id": "User.scrollLineDown" },
+    { "keys": "ctrl+shift+u", "id": "User.scrollPageUp" },
+    { "keys": "ctrl+shift+d", "id": "User.scrollPageDown" },
+    { "keys": "ctrl+shift+g", "id": "User.scrollToTop" }
+  ]
+}
