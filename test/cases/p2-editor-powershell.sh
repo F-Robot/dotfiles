@@ -28,3 +28,66 @@ expect "neovim: neotest runs vitest through its adapter" \
   'grep -rq "marilari88/neotest-vitest" "$p2_nvim/lua/plugins" && grep -rq "\"neotest-vitest\"" "$p2_nvim/lua/plugins"'
 expect "neovim: every plugin the new extras bring is pinned in lazy-lock.json, so a first start changes no tracked file" \
   '(for p2_p in markdown-preview.nvim render-markdown.nvim neotest neotest-vitest neotest-python nvim-nio nvim-dap nvim-dap-ui nvim-dap-virtual-text nvim-dap-python mason-nvim-dap.nvim refactoring.nvim async.nvim; do has "^  \"$p2_p\": \{" "$p2_nvim/lazy-lock.json" || exit 1; done)'
+
+# ---- PowerShell (shell/powershell, install/link.ps1, test/powershell). These read files only; the Pester tests run
+# PowerShell itself where it is installed. ----
+p2_ps="$REPO/shell/powershell"
+p2_exc="$p2_ps/parity-exceptions.tsv"
+p2_profile_order() {   # env and path for every shell; then aliases, functions, keys, tools for a person; local.ps1 last
+  local f="$p2_ps/profile.ps1" last=0 n w
+  [ -f "$f" ] || return 1
+  for w in "'env.ps1'" "'path.ps1'" 'if ($DOTFILES_IS_PERSON)' "'aliases.ps1'" "'functions.ps1'" "'keys.ps1'" "'tools.ps1'" "'local.ps1'"; do
+    n="$(grep -n -F -- "$w" "$f" | head -1 | cut -d: -f1)"
+    if [ -z "$n" ] || [ "$n" -le "$last" ]; then return 1; fi
+    last="$n"
+  done
+}
+p2_posix_names() {     # every alias and function a POSIX shell defines (a name that starts with _ is a file's own helper)
+  cat "$REPO"/shell/shared/*.sh "$REPO"/shell/zsh/*.zsh "$REPO"/shell/bash/*.sh 2>/dev/null |
+    sed -n -E -e 's/^[[:space:]]*alias[[:space:]]+([^=[:space:]]+)=.*/\1/p' \
+      -e 's/^[[:space:]]*([A-Za-z0-9][A-Za-z0-9_.:-]*)[[:space:]]*\(\)[[:space:]]*\{.*/\1/p' | LC_ALL=C sort -u
+}
+p2_ps_names() {        # every name PowerShell defines (the alias table, the functions) or excepts with a reason
+  { sed -n -E "s/.*Name = '([^']+)'.*/\1/p" "$p2_ps/aliases.ps1"
+    sed -n -E 's/^[[:space:]]*function[[:space:]]+(global:)?([^[:space:]{(]+).*/\2/p' "$p2_ps/functions.ps1"
+    grep -v '^#' "$p2_exc" | cut -f1; } 2>/dev/null | LC_ALL=C sort -u
+}
+p2_missing="$(LC_ALL=C comm -23 <(p2_posix_names) <(p2_ps_names) | tr '\n' ' ')"
+p2_exports_missing="$(LC_ALL=C comm -23 \
+  <(sed -n -E 's/^[[:space:]]*export[[:space:]]+([A-Za-z_][A-Za-z0-9_]*).*/\1/p' "$REPO/shell/shared/env.sh" | LC_ALL=C sort -u) \
+  <({ sed -n -E 's/.*\$env:([A-Za-z_][A-Za-z0-9_]*)[[:space:]]*=.*/\1/p' "$p2_ps/env.ps1"; grep -v '^#' "$p2_exc" | cut -f1; } 2>/dev/null | LC_ALL=C sort -u) | tr '\n' ' ')"
+p2_marks_ps="$(grep -F "'CLAUDECODE'" "$p2_ps/profile.ps1" 2>/dev/null | grep -oE "'[A-Z_]+'" | tr -d "'" | LC_ALL=C sort -u | tr '\n' ' ')"
+if [ -f "$REPO/shell/shared/person.sh" ]; then
+  p2_marks_posix="$(grep -F 'CLAUDECODE' "$REPO/shell/shared/person.sh" | grep -oE '\$\{[A-Z_]+:-\}' | sed -E 's/\$\{([A-Z_]+):-\}/\1/' | LC_ALL=C sort -u | tr '\n' ' ')"
+else
+  p2_marks_posix="$p2_marks_ps"   # before the POSIX guard is merged: PowerShell's own list must name at least the one below
+fi
+p2_mark="# made by the dotfiles' install/link: edit the repository, not this file"
+CASE_EXPECT=$((CASE_EXPECT + 9))
+
+expect "PowerShell: the root file reads env and path for every shell, then aliases, functions, keys and tools for a person only, and local.ps1 last" \
+  'p2_profile_order'
+expect "PowerShell: its person guard names the same agents' marks as the POSIX shells, and DOTFILES_PERSON decides first and is then removed" \
+  '[ -n "$p2_marks_ps" ] && [ "$p2_marks_ps" = "$p2_marks_posix" ] && case " $p2_marks_ps" in *" CLAUDECODE "*) true ;; *) false ;; esac && has "switch \(\\\$env:DOTFILES_PERSON\)" "$p2_ps/profile.ps1" && has "Remove-Item -Path Env:DOTFILES_PERSON" "$p2_ps/profile.ps1"'
+expect "PowerShell: every alias and function name of the POSIX shells is in PowerShell, or in the exceptions list${p2_missing:+ (missing: $p2_missing)}" \
+  '[ -z "$p2_missing" ] && [ -n "$(p2_posix_names)" ] && [ -f "$p2_ps/aliases.ps1" ] && [ -f "$p2_ps/functions.ps1" ]'
+expect "PowerShell: every export of env.sh is set by env.ps1, or in the exceptions list${p2_exports_missing:+ (missing: $p2_exports_missing)}" \
+  '[ -z "$p2_exports_missing" ] && [ -f "$p2_ps/env.ps1" ]'
+expect "PowerShell: each line of the exceptions list is a name, a tab and its reason" \
+  '[ -s "$p2_exc" ] && ! grep -v "^#" "$p2_exc" | grep -qvE "^[^[:space:]]+	[^[:space:]].{9,}$"'
+expect "PowerShell: every PowerShell file is plain ASCII (Windows PowerShell 5.1 reads a file without a byte order mark as ANSI)" \
+  '[ -f "$p2_ps/profile.ps1" ] && [ -f "$REPO/install/link.ps1" ] && ! LC_ALL=C grep -l "[^[:print:][:space:]]" "$p2_ps"/*.ps1 "$REPO/install/link.ps1" "$REPO"/test/powershell/*.ps1 >/dev/null 2>&1'
+expect "PowerShell: local.ps1 is ignored by git, and local.example.ps1 says what it may hold" \
+  'git -C "$REPO" check-ignore -q local.ps1 && has "local\.ps1" "$p2_ps/local.example.ps1"'
+expect "PowerShell: install/link.ps1 writes its stubs with install/link's own mark line, and never links Windows Terminal's settings.json (it rewrites that file itself)" \
+  'has "^\\\$MARK = \"$p2_mark\"" "$REPO/install/link.ps1" && has "TerminalSettings" "$REPO/install/link.ps1" && ! grep -qE "To = .[^#]*settings\.json" "$REPO/install/link.ps1"'
+p2_pester="PowerShell: the Pester tests of test/powershell pass"
+if ! command -v pwsh >/dev/null 2>&1; then
+  p2_pester="$p2_pester (SKIPPED: pwsh is not installed here)"; p2_pester_run=skip
+elif ! pwsh -NoProfile -NonInteractive -Command 'if (Get-Module -ListAvailable Pester | Where-Object { $_.Version.Major -ge 5 }) { exit 0 } else { exit 1 }' >/dev/null 2>&1; then
+  p2_pester="$p2_pester (SKIPPED: Pester 5 is not installed here)"; p2_pester_run=skip
+else
+  p2_pester_run=run
+fi
+expect "$p2_pester" \
+  '[ "$p2_pester_run" = skip ] || pwsh -NoProfile -NonInteractive -File "$REPO/test/powershell/run.ps1" >"$T/pester.out" 2>&1'
