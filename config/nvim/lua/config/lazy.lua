@@ -34,9 +34,11 @@ require("lazy").setup({
   },
   install = { colorscheme = { "tokyonight" } },
   checker = {
-    enabled = true, -- check for plugin updates periodically
-    notify = false, -- notify on update
-  }, -- automatically check for plugin updates
+    enabled = true, -- look for plugin updates (a git fetch of every plugin)
+    notify = false, -- no message: the status line shows the count
+    frequency = 86400, -- once a day (the default is every hour)
+    concurrency = 4, -- four fetches at a time (the default is all at once)
+  },
   performance = {
     rtp = {
       -- disable some rtp plugins
