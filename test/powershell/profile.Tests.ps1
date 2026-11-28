@@ -57,7 +57,8 @@ BeforeAll {
     } finally {
       foreach ($k in $saved.Keys) { [System.Environment]::SetEnvironmentVariable($k, $saved[$k]) }
     }
-    $errText = if (Test-Path -LiteralPath $errFile) { [string](Get-Content -LiteralPath $errFile -Raw) } else { '' }
+    $errText = ''                                # an if that casts an empty file's content to [string] gives $null
+    if (Test-Path -LiteralPath $errFile) { $errText = "$(Get-Content -LiteralPath $errFile -Raw)" }
     Remove-Item -LiteralPath $h -Recurse -Force -ErrorAction Ignore
     [pscustomobject]@{
       Result = ($out | Select-Object -Last 1 | ConvertFrom-Json)

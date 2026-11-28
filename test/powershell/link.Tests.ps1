@@ -23,7 +23,7 @@ BeforeAll {
     New-Item -ItemType Directory -Path $h | Out-Null
     (Resolve-Path -LiteralPath $h).ProviderPath
   }
-  function In-Home([string]$HomeDir, [string]$Relative) { [System.IO.Path]::Combine(@($HomeDir) + $Relative.Split('/')) }
+  function In-Home([string]$HomeDir, [string]$Relative) { [System.IO.Path]::Combine([string[]](@($HomeDir) + $Relative.Split('/'))) }   # [string[]]: else the parts are joined with spaces
   function Invoke-Link([string]$HomeDir, [string[]]$More = @()) {
     $out = & $Pwsh -NoProfile -NonInteractive -File $Link -HomeDir $HomeDir -Platform Windows @More 2>&1 | Out-String
     [pscustomobject]@{ Out = $out; Code = $LASTEXITCODE }
