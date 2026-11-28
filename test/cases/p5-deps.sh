@@ -2,7 +2,7 @@
 # test/run.sh, which gives it expect, has, lnk, snapshot, REPO, T, H and BARE. Every check runs in made-up home
 # folders, with fake package managers where one is called: nothing is installed and nothing is fetched.
 
-CASE_EXPECT=75
+CASE_EXPECT=78
 
 # ---- an --undo that cannot finish keeps its record, says FAILED, ends non-zero; the next --undo finishes it ----
 H8="$T/home8"; mkdir -p "$H8/.config/kitty"; echo old >"$H8/.config/kitty/kitty.conf"; echo "export MINE=1" >"$H8/.zshrc"
@@ -98,6 +98,11 @@ mkdir -p "$D13/prefix"                                                # a made-u
 p5_dots() { env -i HOME="$D13/home" PATH="$FK13:$D13/home/.local/bin:$BARE" HOMEBREW_PREFIX="$D13/prefix" DOTS_OS=macos /bin/bash "$REPO/bin/dots" "$@"; }
 p5_dots update --dry-run >"$D13/dry.out" 2>&1; rd=$?
 expect "dots update --dry-run says each step's command and runs none" '[ "$rd" = 0 ] && [ ! -s "$D13/calls.log" ] && has "brew update" "$D13/dry.out" && has "uv tool upgrade --all" "$D13/dry.out" && has "npm update -g" "$D13/dry.out"'
+# ---- kitty's app icon, the same as Terminal's: dots update copies it again on macOS only (a system update may
+# change Terminal's), and the terminal's installer runs install/kitty-icon after the links ----
+env -i HOME="$D13/home" PATH="$FK13:$D13/home/.local/bin:$BARE" DOTS_OS=linux /bin/bash "$REPO/bin/dots" update --dry-run >"$D13/dry-linux.out" 2>&1
+expect "dots update on macOS gives kitty Terminal's icon again (install/kitty-icon), and on Linux names no such step" 'has "kitty.s icon, the same as Terminal.s: sh $REPO/install/kitty-icon$" "$D13/dry.out" && ! has "kitty-icon" "$D13/dry-linux.out"'
+expect "the terminal's installer runs install/kitty-icon after the links, with its --check" 'grep -q "^sh \"\$HERE/kitty-icon\" \$CHECK || rc=1$" "$REPO/install/terminal-and-editor" && [ "$(grep -n "kitty-icon\" \$CHECK" "$REPO/install/terminal-and-editor" | cut -d: -f1)" -gt "$(grep -n "link\" \$CHECK" "$REPO/install/terminal-and-editor" | cut -d: -f1)" ]'
 p5_dots update >"$D13/update.out" 2>&1; ru=$?
 expect "dots update updates through each manager there: Homebrew, uv and its tools, npm's global packages; the editor's plugins to the lock's commits" 'has "^brew update$" "$D13/calls.log" && has "^brew upgrade$" "$D13/calls.log" && has "^uv self update$" "$D13/calls.log" && has "^uv tool upgrade --all$" "$D13/calls.log" && has "^npm update -g$" "$D13/calls.log" && has "^nvim --headless \+Lazy! restore \+qa$" "$D13/calls.log" && ! has "Lazy! sync" "$D13/calls.log" && has "Lazy update" "$D13/update.out"'
 expect "dots update never accepts a licence for the person, never removes (Homebrew keeps its old versions), and says what cargo cannot do instead of failing on it" '! has "HOMEBREW_ACCEPT_EULA" "$D13/calls.log" && ! has "uninstall|remove|cleanup|autoremove|prune|--force| rm |rm -" "$D13/calls.log" && [ -s "$D13/brew-env.log" ] && ! has "cleanup allowed" "$D13/brew-env.log" && ! has "^cargo install" "$D13/calls.log" && has "cargo" "$D13/update.out" && has "brew install lsd bat fd ripgrep" "$D13/update.out" && [ "$ru" = 0 ]'
@@ -253,6 +258,7 @@ env -i HOME="$D19/home" PATH="$D19/hand:$D19/prefix/bin:$BARE" HOMEBREW_PREFIX="
 expect "--check says which gs answers and its version, and names a gs before Homebrew's with the command to move it aside by hand" 'has "^OLD       ghostscript  10\.06\.0, 10\.08\.0 or later wanted" "$D19/mac.out" && has "^SHADOW    gs: $D19/hand/gs .*before Homebrew.s" "$D19/mac.out" && has "mv $D19/hand/gs $D19/hand/gs\.before-homebrew" "$D19/mac.out"'
 env -i HOME="$D19/home" PATH="$D19/hand:$D19/prefix/bin:$BARE" HOMEBREW_PREFIX="$D19/prefix" DOTS_OS=macos /bin/bash "$REPO/bin/dots" doctor >"$D19/doctor.out" 2>&1
 expect "dots doctor says which gs answers, its version, and the gs before Homebrew's with the command to move it aside" 'has "^gs     $D19/hand/gs answers: Ghostscript 10\.06\.0" "$D19/doctor.out" && has "^SHADOW .*$D19/hand/gs" "$D19/doctor.out" && has "mv $D19/hand/gs $D19/hand/gs\.before-homebrew" "$D19/doctor.out" && [ -x "$D19/hand/gs" ]'
+expect "dots doctor on macOS checks kitty's icon and changes nothing (install/kitty-icon --check)" 'has "kitty.s icon \(install/kitty-icon --check\): sh $REPO/install/kitty-icon --check$" "$D19/doctor.out" && [ ! -e "$D19/home/.config/kitty/kitty.app.icns" ]'
 printf 'ghostscript\teditor\tgs>=10.08.0|gswin64c\tbrew:ghostscript\tapt:ghostscript\tscoop:ghostscript\t-\trequired\ta test row\n' >"$D19/list-deb.tsv"
 env -i HOME="$D19/home" PATH="$D19/hand:$BARE" DEPS_TEST=1 DEPS_LIST="$D19/list-deb.tsv" /bin/bash "$REPO/deps/dependencies-debian.bash" --check >"$D19/deb.out" 2>&1; r19=$?
 expect "on Debian an apt row below its floor is said (apt has no newer one) and does not fail the check" '[ "$r19" = 0 ] && has "^OLD       ghostscript  10\.06\.0, 10\.08\.0 or later wanted .*apt has no newer" "$D19/deb.out"'
