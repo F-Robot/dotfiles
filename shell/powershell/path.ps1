@@ -54,35 +54,106 @@ if ($env:ANDROID_HOME) {
   Add-DotfilesPath (Join-Path $env:ANDROID_HOME 'emulator')
 }
 
-# node: nvm is a POSIX shell function, so PowerShell puts nvm's DEFAULT node on the PATH without it. First the folder
-# the POSIX shells keep in the cache (shell/shared/node.sh); else the newest installed version that the default alias
-# names (a number such as 26, or a whole version); else the newest installed one. On Windows, nvm-windows puts its own
-# node on the PATH when it installs.
-$dotfilesNodes = [System.IO.Path]::Combine($env:NVM_DIR, 'versions', 'node')
-if (-not $DOTFILES_WINDOWS -and (Test-Path -LiteralPath $dotfilesNodes)) {
-  $dotfilesBin = $null
-  $dotfilesCache = [System.IO.Path]::Combine($env:XDG_CACHE_HOME, 'dotfiles', 'nvm-default-bin')
-  if (Test-Path -LiteralPath $dotfilesCache) {
-    $dotfilesBin = (Get-Content -LiteralPath $dotfilesCache -TotalCount 1)
-    if (-not $dotfilesBin -or -not (Test-Path -LiteralPath (Join-Path $dotfilesBin 'node'))) { $dotfilesBin = $null }
-  }
-  if (-not $dotfilesBin) {
-    $dotfilesWant = ''
-    $dotfilesAlias = [System.IO.Path]::Combine($env:NVM_DIR, 'alias', 'default')
-    if (Test-Path -LiteralPath $dotfilesAlias) { $dotfilesWant = ([string](Get-Content -LiteralPath $dotfilesAlias -TotalCount 1)).Trim().TrimStart('v') }
-    $dotfilesVersions = @(Get-ChildItem -LiteralPath $dotfilesNodes -Directory -Filter 'v*' |
-      Where-Object { $_.Name -match '^v\d+\.\d+\.\d+$' } |
-      Sort-Object -Property { [version]$_.Name.TrimStart('v') } -Descending)
-    $dotfilesPick = $dotfilesVersions | Where-Object { $dotfilesWant -match '^\d' -and ($_.Name.TrimStart('v') -eq $dotfilesWant -or $_.Name.TrimStart('v').StartsWith("$dotfilesWant.")) } | Select-Object -First 1
-    if (-not $dotfilesPick) { $dotfilesPick = $dotfilesVersions | Select-Object -First 1 }
-    if ($dotfilesPick) { $dotfilesBin = Join-Path $dotfilesPick.FullName 'bin' }
-  }
-  if ($dotfilesBin) {
-    Add-DotfilesPath $dotfilesBin
-    $env:NVM_BIN = $dotfilesBin
+# node: nvm is a POSIX shell function, so PowerShell chooses nvm's node WITHOUT loading nvm, from the folders installed
+# under $NVM_DIR/versions/node, by nvm's own rules (the same as shell/shared/node.sh's):
+#   - the folder's .nvmrc, looked for from the current folder up to the root (nvm_find_up);
+#   - read as nvm_process_nvmrc reads it: comments (#) stripped, lines trimmed, empty and key=value lines skipped, and
+#     the ONE bare line left is the version (none or two: the file is invalid and changes nothing);
+#   - N, N.M or N.M.P (a leading v dropped): the NEWEST installed version that is it or starts with it and a dot;
+#     node or stable: the newest installed; lts/*, lts/<name> or another alias: $NVM_DIR/alias/<it>, read again;
+#   - with no .nvmrc, or one naming a version not installed: the DEFAULT (the folder shell/shared/node.sh keeps in
+#     the cache, else alias/default, else the newest installed). A person's shell says in one line what is missing.
+# The chosen bin goes first on the PATH, NVM_BIN names it, and no other node folder of nvm's stays on the PATH. Every
+# shell chooses at its start; a person's shell chooses again on each change of folder. On Windows, nvm-windows puts
+# its own node on the PATH.
+function global:Resolve-DotfilesNode([string]$Want) {   # a version or an alias: the installed bin folder, or nothing
+  $nodes = [System.IO.Path]::Combine($env:NVM_DIR, 'versions', 'node')
+  for ($step = 0; $step -lt 4 -and $Want; $step++) {
+    $Want = $Want.Trim()
+    $installed = @(Get-ChildItem -LiteralPath $nodes -Directory -ErrorAction Ignore |
+      Where-Object { $_.Name -match '^v\d+\.\d+\.\d+$' -and (Test-Path -LiteralPath ([System.IO.Path]::Combine($_.FullName, 'bin', 'node'))) } |
+      Sort-Object -Property { [version]$_.Name.Substring(1) } -Descending)
+    $bare = $Want -replace '^v', ''
+    if ($bare -match '^\d+(\.\d+){0,2}$') {
+      $pick = $installed | Where-Object { $_.Name.Substring(1) -eq $bare -or $_.Name.Substring(1).StartsWith("$bare.") } | Select-Object -First 1
+      if ($pick) { return (Join-Path $pick.FullName 'bin') }
+      return
+    }
+    if ($Want -eq 'node' -or $Want -eq 'stable') {
+      if ($installed) { return (Join-Path $installed[0].FullName 'bin') }
+      return
+    }
+    $alias = [System.IO.Path]::Combine([string[]](@($env:NVM_DIR, 'alias') + $Want.Split('/')))
+    if (-not (Test-Path -LiteralPath $alias -PathType Leaf)) { return }
+    $Want = [string](Get-Content -LiteralPath $alias -TotalCount 1)
   }
 }
-Remove-Variable -Name dotfilesNodes, dotfilesBin, dotfilesCache, dotfilesWant, dotfilesAlias, dotfilesVersions, dotfilesPick -ErrorAction Ignore
+function global:Find-DotfilesNvmrc([string]$Folder) {   # the first .nvmrc from this folder up to the root
+  while ($Folder) {
+    $file = Join-Path $Folder '.nvmrc'
+    if (Test-Path -LiteralPath $file -PathType Leaf) { return $file }
+    $parent = Split-Path -Parent $Folder
+    if (-not $parent -or $parent -eq $Folder) { return }
+    $Folder = $parent
+  }
+}
+function global:Read-DotfilesNvmrc([string]$File) {     # the one bare version line, or nothing (an invalid file)
+  $bare = @(Get-Content -LiteralPath $File | ForEach-Object { ($_ -replace '#.*$', '').Trim() } |
+    Where-Object { $_ -and $_ -notmatch '=' })
+  if ($bare.Count -eq 1) { return $bare[0] }
+}
+function global:Update-DotfilesNode {
+  $nodes = [System.IO.Path]::Combine($env:NVM_DIR, 'versions', 'node')
+  $bin = $global:DotfilesNodeDefault
+  $here = (Get-Location -PSProvider FileSystem).ProviderPath
+  $rc = Find-DotfilesNvmrc $here
+  if ($rc) {
+    $want = Read-DotfilesNvmrc $rc
+    if ($want) {
+      $found = Resolve-DotfilesNode $want
+      if ($found) { $bin = $found }
+      elseif ($DOTFILES_IS_PERSON -and $global:DotfilesNodeSaid -ne $rc) {
+        $v = $want -replace '^v', ''
+        Write-Host "node $v ($rc) is not installed: nvm install $v"
+        $global:DotfilesNodeSaid = $rc
+      }
+    }
+  }
+  if (-not $bin -or $bin -eq $global:DotfilesNodeBin) { return }
+  $sep = [System.IO.Path]::PathSeparator
+  $rest = @($env:PATH -split [regex]::Escape($sep) | Where-Object { $_ -and -not $_.StartsWith($nodes + [System.IO.Path]::DirectorySeparatorChar) })
+  $env:PATH = (@($bin) + $rest) -join $sep
+  $env:NVM_BIN = $bin
+  $global:DotfilesNodeBin = $bin
+}
+
+if (-not $DOTFILES_WINDOWS -and (Test-Path -LiteralPath ([System.IO.Path]::Combine($env:NVM_DIR, 'versions', 'node')))) {
+  $global:DotfilesNodeDefault = $null
+  $global:DotfilesNodeBin = $null
+  $dotfilesCache = [System.IO.Path]::Combine($env:XDG_CACHE_HOME, 'dotfiles', 'nvm-default-bin')
+  if (Test-Path -LiteralPath $dotfilesCache) {
+    $dotfilesBin = [string](Get-Content -LiteralPath $dotfilesCache -TotalCount 1)
+    if ($dotfilesBin -and (Test-Path -LiteralPath (Join-Path $dotfilesBin 'node'))) { $global:DotfilesNodeDefault = $dotfilesBin }
+  }
+  if (-not $global:DotfilesNodeDefault) {
+    $dotfilesAlias = [System.IO.Path]::Combine($env:NVM_DIR, 'alias', 'default')
+    if (Test-Path -LiteralPath $dotfilesAlias) { $global:DotfilesNodeDefault = Resolve-DotfilesNode ([string](Get-Content -LiteralPath $dotfilesAlias -TotalCount 1)) }
+  }
+  if (-not $global:DotfilesNodeDefault) { $global:DotfilesNodeDefault = Resolve-DotfilesNode 'node' }
+  Update-DotfilesNode
+
+  # A person's shell chooses again on each change of folder (PowerShell's own event for it; zoxide adds its handler
+  # to the same event, so both are kept). Once per shell, so reload adds no second one.
+  if ($DOTFILES_IS_PERSON) {
+    if (-not $global:DotfilesNodeHooked -and $ExecutionContext.InvokeCommand.PSObject.Properties['LocationChangedAction']) {
+      $ExecutionContext.InvokeCommand.LocationChangedAction = [System.Delegate]::Combine(
+        $ExecutionContext.InvokeCommand.LocationChangedAction,
+        [System.EventHandler[System.Management.Automation.LocationChangedEventArgs]] { Update-DotfilesNode })
+      $global:DotfilesNodeHooked = $true
+    }
+  }
+}
+Remove-Variable -Name dotfilesCache, dotfilesBin, dotfilesAlias -ErrorAction Ignore
 
 # bun
 if (Test-Path -LiteralPath (Join-Path $HOME '.bun')) {
