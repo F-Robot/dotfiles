@@ -316,6 +316,7 @@ special_kitty() {
   # Its project signs its files with a key, and publishes no checksums.
   local a tmp rc u; u="$(gh_release kovidgoyal/kitty)"
   case "$ARCH" in aarch64|arm64) a=arm64 ;; *) a=x86_64 ;; esac
+  have xz || apt_install xz-utils || return 1                   # its archive is .txz
   tmp="$(mktemp -d)"
   fetch "$u/kitty-${PIN#v}-$a.txz" "$tmp/kitty.txz" || { rm -rf "${tmp:?}"; return 1; }
   if [ -e "$HOME/.local/kitty.app" ]; then mv "$HOME/.local/kitty.app" "$HOME/.local/kitty.app.before-$(date +%Y%m%d-%H%M%S)"; fi

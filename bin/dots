@@ -44,8 +44,8 @@ load_node() {
   # shellcheck disable=SC1091
   if [ -s "$NVM_DIR/nvm.sh" ]; then . "$NVM_DIR/nvm.sh" >/dev/null 2>&1; fi
 }
-# The list's pin of a row, read from deps/list.tsv: the node version it names.
-node_pin() { awk -F'\t' '$1=="node" {print $4; exit}' "$REPO/deps/list.tsv" | sed -n 's/^special:node://p'; }
+# The node version the list pins (its pin field, the seventh).
+node_pin() { awk -F'\t' '$1=="node" && $7 != "-" {print $7; exit}' "$REPO/deps/list.tsv"; }
 
 update() {
   [ "${1:-}" = --dry-run ] && DRY=1
