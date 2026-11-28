@@ -30,7 +30,7 @@ BeforeAll {
   # Invoke-Child: a new pwsh reads the profile, then prints the probe as one line of JSON. The home folder and the
   # XDG folders are made up; every agent's mark is cleared unless -Environment sets it.
   function Invoke-Child {
-    param([hashtable]$Environment = @{}, [switch]$BarePath)
+    param([hashtable]$Environment = @{}, [switch]$BarePath, [string]$Probe = $Probe)
     $h = Join-Path ([System.IO.Path]::GetTempPath()) ('dotfiles-pester-' + [guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Path $h | Out-Null
     $set = @{
@@ -51,7 +51,7 @@ BeforeAll {
     }
     $errFile = Join-Path $h 'stderr.txt'
     try {
-      $command = ". '" + $ProfileFile.Replace("'", "''") + "'`n" + $Probe + ' | ConvertTo-Json -Compress'
+      $command = ". '" + $ProfileFile.Replace("'", "''") + "'`n" + $Probe + $(if ($Probe -match 'ConvertTo-Json') { '' } else { ' | ConvertTo-Json -Compress' })
       $out = & $Pwsh -NoProfile -NonInteractive -Command $command 2> $errFile
       $code = $LASTEXITCODE
     } finally {
@@ -164,6 +164,42 @@ Describe 'the profile' {
       ($keys | Where-Object Key -EQ 'Tab').Function | Should -Be 'MenuComplete'
       ($keys | Where-Object Key -EQ 'Shift+Tab').Function | Should -Be 'ViTabCompletePrevious'
     } finally { Remove-Item -LiteralPath $h -Recurse -Force -ErrorAction Ignore }
+  }
+
+  It "a program's session keeps local.ps1's exports but loses the aliases and functions it makes or changes; a person's keeps them" {
+    $local = Join-Path $Repo 'local.ps1'
+    if (Test-Path -LiteralPath $local) {
+      Set-ItResult -Skipped -Because "this machine's own local.ps1 is here: not touched by the test"
+      return
+    }
+    $probe = @'
+[pscustomobject]@{
+  FromLocal = $env:FROM_LOCAL
+  Fn        = [bool](Get-Command -Name local-fn -CommandType Function -ErrorAction Ignore)
+  Al        = [bool](Get-Alias -Name local-al -ErrorAction Ignore)
+  Gc        = [string](Get-Alias -Name gc -ErrorAction Ignore).Definition
+} | ConvertTo-Json -Compress
+'@
+    try {
+      Set-Content -LiteralPath $local -Value @(
+        "`$env:FROM_LOCAL = 'yes'"
+        "function global:local-fn { 'from local' }"
+        "Set-Alias -Name local-al -Value Get-Date -Scope Global"
+        "Set-Alias -Name gc -Value Get-Date -Scope Global -Option AllScope -Force"
+      )
+      $agent = Invoke-Child -Environment @{ CLAUDECODE = '1' } -Probe $probe
+      $agent.Errors | Should -BeNullOrEmpty
+      $agent.Result.FromLocal | Should -Be 'yes'
+      $agent.Result.Fn | Should -BeFalse
+      $agent.Result.Al | Should -BeFalse
+      $agent.Result.Gc | Should -Be 'Get-Content'      # PowerShell's own gc, put back
+      $person = Invoke-Child -Environment @{ DOTFILES_PERSON = '1' } -Probe $probe
+      $person.Result.FromLocal | Should -Be 'yes'
+      $person.Result.Fn | Should -BeTrue
+      $person.Result.Al | Should -BeTrue
+    } finally {
+      Remove-Item -LiteralPath $local -Force -ErrorAction Ignore
+    }
   }
 
   It 'reads the untracked local.ps1 last, and git does not see it' {
