@@ -48,7 +48,38 @@ if ($DOTFILES_IS_PERSON) {
   Remove-Variable -Name dotfilesNames, dotfilesName -ErrorAction Ignore
 }
 
-# This machine's own lines (tokens, a name, an address, a path of this machine). Not in git.
-if (Test-Path -LiteralPath (Join-Path $env:DOTFILES 'local.ps1')) {
-  . (Join-Path $env:DOTFILES 'local.ps1')
+# This machine's own lines (tokens, a name, an address, a path of this machine). Not in git. A session that is not a
+# person's keeps their exports only: every alias and function local.ps1 makes, changes or removes is put back as it
+# was (the POSIX shells drop every alias after local.sh), so an agent's commands mean what they say. Items are removed
+# by piping them, never by a path made of their name: a name such as .. would be read as the drive itself.
+$dotfilesLocal = Join-Path $env:DOTFILES 'local.ps1'
+if (Test-Path -LiteralPath $dotfilesLocal) {
+  if ($DOTFILES_IS_PERSON) {
+    . $dotfilesLocal
+  } else {
+    $dotfilesBefore = @{}
+    foreach ($dotfilesItem in @(Get-ChildItem -Path Alias:, Function:)) { $dotfilesBefore["$($dotfilesItem.CommandType) $($dotfilesItem.Name)"] = $dotfilesItem }
+    . $dotfilesLocal
+    $dotfilesAfter = @{}
+    foreach ($dotfilesItem in @(Get-ChildItem -Path Alias:, Function:)) { $dotfilesAfter["$($dotfilesItem.CommandType) $($dotfilesItem.Name)"] = $dotfilesItem }
+    foreach ($dotfilesKey in @($dotfilesAfter.Keys)) {       # made or changed by local.ps1: taken away
+      $dotfilesOld = $dotfilesBefore[$dotfilesKey]
+      if ($dotfilesOld -and $dotfilesOld.Definition -eq $dotfilesAfter[$dotfilesKey].Definition) { continue }
+      $dotfilesItem = $dotfilesAfter[$dotfilesKey]
+      Get-ChildItem -Path "$($dotfilesItem.CommandType):" | Where-Object { $_.Name -eq $dotfilesItem.Name } | Remove-Item -Force
+    }
+    foreach ($dotfilesKey in @($dotfilesBefore.Keys)) {      # changed or removed by local.ps1: as it was before
+      $dotfilesOld = $dotfilesBefore[$dotfilesKey]
+      if ($dotfilesAfter[$dotfilesKey] -and $dotfilesAfter[$dotfilesKey].Definition -eq $dotfilesOld.Definition) { continue }
+      try {
+        if ($dotfilesOld.CommandType -eq 'Alias') {
+          Set-Alias -Name $dotfilesOld.Name -Value $dotfilesOld.Definition -Option $dotfilesOld.Options -Scope Global -Force
+        } else {
+          . ([scriptblock]::Create("function global:$($dotfilesOld.Name) {`n$($dotfilesOld.Definition)`n}"))
+        }
+      } catch { Write-Warning "profile.ps1: $($dotfilesOld.Name) could not be put back: $($_.Exception.Message)" }
+    }
+    Remove-Variable -Name dotfilesBefore, dotfilesAfter, dotfilesItem, dotfilesKey, dotfilesOld -ErrorAction Ignore
+  }
 }
+Remove-Variable -Name dotfilesLocal -ErrorAction Ignore
