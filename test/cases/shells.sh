@@ -16,7 +16,7 @@ if [ "$(type -t expect 2>/dev/null)" != function ]; then          # run alone: t
   _shells_alone=1
 fi
 
-CASE_EXPECT=44
+CASE_EXPECT=45
 
 # ---- the made-up home and its tools ----
 SH="$T/home-shells"; SB="$SH/fakebin"
@@ -146,6 +146,8 @@ expect "F1: env.sh exports none of env-person.sh's names, and nothing exports RI
 INH="MANPAGER=nvim LESS=-X NPM_CONFIG_SIGN_GIT_TAG=true FZF_DEFAULT_OPTS=--x RIPGREP_CONFIG_PATH=/x"
 expect "F1: an agent's interactive zsh started WITH a person's exports ends without them" '[ -z "$(env -i HOME="$SH" TERM=xterm PATH="$FP" ZDOTDIR="$SH/zdot" CLAUDECODE=1 $INH zsh -i -c "print -r -- \$MANPAGER\$LESS\$NPM_CONFIG_SIGN_GIT_TAG\$FZF_DEFAULT_OPTS\$RIPGREP_CONFIG_PATH" 2>/dev/null)" ]'
 expect "F1: an agent's command (a marked zsh -c, a bash that runs a script) ends without them too" '[ -z "$(env -i HOME="$SH" PATH="$FP" ZDOTDIR="$SH/zdot" CLAUDECODE=1 $INH zsh -c "print -r -- \$MANPAGER\$LESS\$RIPGREP_CONFIG_PATH" 2>/dev/null)" ] && [ -z "$(env -i HOME="$SH" PATH="$FP" GEMINI_CLI=1 $INH /bin/bash -c ". \"$REPO/shell/bash/bashrc\"; echo \$MANPAGER\$LESS" 2>/dev/null)" ]'
+AL="$(sed -n '/^_dots_forget_person_exports()/,/^}/p' "$REPO/shell/shared/agent.sh" | tr ' \\' '\n\n' | grep -E '^[A-Z][A-Z_0-9]+$' | grep -v '^RIPGREP_CONFIG_PATH$' | sort -u | tr '\n' ' ')"
+expect "F1: the names an agent loses (agent.sh) are exactly the names a person's shell exports (env-person.sh)" '[ -n "$PE" ] && [ "$AL" = "$PE" ]'
 mkdir -p "$SH/.config/ripgrep"; : >"$SH/.config/ripgrep/config"
 expect "F1: a person's rg reads ripgrep's file, through a function, with no export" '[ "$(p_zsh "whence -w rg" 2>/dev/null)" = "rg: function" ] && [ -z "$(p_zsh "print -r -- \${RIPGREP_CONFIG_PATH:-}" 2>/dev/null)" ]'
 
