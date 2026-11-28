@@ -138,9 +138,9 @@ expect "nvm's own completion is read by both shells, and in zsh only after the c
 
 # ---- 4. the same shared aliases and exports in both shells ----
 run_zsh 'for k in ${(ko)aliases}; do print -r -- "$k=${aliases[$k]}"; done' 2>/dev/null | grep -v -E '^(run-help|which-command|uuidgen)=' | sort >"$T/alias.zsh"
-run_bash 'alias' 2>/dev/null | sed -e 's/^alias //' -e "s/='\\(.*\\)'\$/=\\1/" -e "s/'\\\\''/'/g" | grep -v -E '^(ex|cl|mk|cp)=' | sort >"$T/alias.bash"
+run_bash 'alias' 2>/dev/null | sed -e 's/^alias //' -e "s/='\\(.*\\)'\$/=\\1/" -e "s/'\\\\''/'/g" | grep -v -E '^(ex|cl|mk)=' | sort >"$T/alias.bash"
 expect "both shells hold the same shared aliases, name by name and value by value ($(wc -l <"$T/alias.zsh" | tr -d ' '))" '[ -s "$T/alias.zsh" ] && cmp -s "$T/alias.zsh" "$T/alias.bash"'
-expect "zsh has its own alias and bash has its own four, and neither has the other's" 'run_zsh "alias uuidgen" >/dev/null 2>&1 && ! run_bash "alias uuidgen" >/dev/null 2>&1 && run_bash "alias ex && alias cp" >/dev/null 2>&1 && ! run_zsh "alias ex" >/dev/null 2>&1'
+expect "zsh has its own alias and bash has its own three, and neither has the other's" 'run_zsh "alias uuidgen" >/dev/null 2>&1 && ! run_bash "alias uuidgen" >/dev/null 2>&1 && run_bash "alias ex && alias mk" >/dev/null 2>&1 && ! run_zsh "alias ex" >/dev/null 2>&1'
 NAMES="$(sed -n 's/^ *export \([A-Z_0-9]*\)=.*/\1/p' "$REPO/shell/shared/env.sh" | grep -v '^GPG_TTY$' | sort -u | tr '\n' ' ')"
 run_zsh "for n in $NAMES; do print -r -- \"\$n=\${(P)n}\"; done" 2>/dev/null >"$T/env.zsh"
 run_bash "for n in $NAMES; do echo \"\$n=\${!n}\"; done" 2>/dev/null >"$T/env.bash"
