@@ -7,3 +7,7 @@ node_modules/
 
 # The public rule test reads this person's and his projects' words from here: never in git.
 /test/words.local
+
+# kitty's app icon: each machine copies its own Terminal's (install/kitty-icon). It is Apple's artwork: never in git.
+/config/kitty/kitty.app.icns
+/config/kitty/kitty.app.png

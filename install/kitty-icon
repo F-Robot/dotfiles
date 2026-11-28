@@ -1,0 +1,44 @@
+#!/bin/sh
+# install/kitty-icon: on macOS, gives kitty the same app icon as the system's Terminal. It copies Terminal's own icon
+# into kitty's configuration folder as kitty.app.icns, which kitty applies by itself at every start.
+#
+#   install/kitty-icon            copies it when it is missing or differs from Terminal's (a system update)
+#   install/kitty-icon --check    says what it would do; changes nothing
+#
+# The icon is Apple's artwork: it is never committed (.gitignore keeps it out of the repository, into which
+# ~/.config/kitty links). Each machine copies its own Terminal's. Where there is none (another system), it says so
+# and does nothing.
+# kitty's configuration folder: KITTY_CONFIG_DIRECTORY, else $XDG_CONFIG_HOME/kitty, else ~/.config/kitty, as kitty
+# itself looks. KITTY_ICON_SOURCE names another icon file, for the tests only.
+# macOS's Dock keeps its own cached icon: while kitty runs it shows this one; after kitty quits it may show the old
+# one until the Dock renews its cache (kitty's own documentation).
+set -u
+CHECK=0
+case "${1:-}" in
+  --check) CHECK=1 ;;
+  "") ;;
+  *) echo "unknown argument: $1 (install/kitty-icon [--check])" >&2; exit 2 ;;
+esac
+
+SRC="${KITTY_ICON_SOURCE:-/System/Applications/Utilities/Terminal.app/Contents/Resources/Terminal.icns}"
+DIR="${KITTY_CONFIG_DIRECTORY:-${XDG_CONFIG_HOME:-$HOME/.config}/kitty}"
+DEST="$DIR/kitty.app.icns"
+
+if [ -z "${KITTY_ICON_SOURCE:-}" ] && [ "$(uname -s)" != Darwin ]; then
+  echo "skip   kitty's icon: Terminal's icon is a macOS one, and this is not macOS"; exit 0
+fi
+if [ ! -r "$SRC" ]; then
+  echo "skip   kitty's icon: there is no Terminal icon to copy at $SRC"; exit 0
+fi
+if [ -f "$DEST" ] && cmp -s "$SRC" "$DEST"; then
+  echo "ok     kitty's icon is Terminal's: $DEST"; exit 0
+fi
+if [ "$CHECK" = 1 ]; then
+  echo "WOULD  copy $SRC to $DEST"; exit 0
+fi
+mkdir -p "$DIR" || { echo "FAILED kitty's icon: cannot make $DIR" >&2; exit 1; }
+# Written beside it, then moved into place: kitty never reads half a file.
+if ! { cp "$SRC" "$DEST.new" && mv -f "$DEST.new" "$DEST"; }; then
+  rm -f "$DEST.new"; echo "FAILED kitty's icon: cannot write $DEST" >&2; exit 1
+fi
+echo "copied $SRC to $DEST (a new kitty window shows it)"
