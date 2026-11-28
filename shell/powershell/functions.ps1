@@ -21,6 +21,19 @@ if (Get-Command -Name trash -CommandType Application -ErrorAction Ignore) {
   }
 }
 
+# rg: ripgrep with its own file (smart case, hidden files, no .git), for a person's searches only: the file is given
+# for that one call, never exported, since an agent's program would inherit an export and search with it.
+if (Test-Path -LiteralPath ([System.IO.Path]::Combine($env:XDG_CONFIG_HOME, 'ripgrep', 'config'))) {
+  function global:rg {
+    $before = $env:RIPGREP_CONFIG_PATH
+    $env:RIPGREP_CONFIG_PATH = [System.IO.Path]::Combine($env:XDG_CONFIG_HOME, 'ripgrep', 'config')
+    try { & (Get-DotfilesProgram 'rg').Source @args }
+    finally {
+      if ($null -eq $before) { Remove-Item -LiteralPath Env:RIPGREP_CONFIG_PATH -ErrorAction Ignore } else { $env:RIPGREP_CONFIG_PATH = $before }
+    }
+  }
+}
+
 # mkcd <folder>: make a folder (and its parents) and go into it.
 function global:mkcd([string]$Folder) {
   New-Item -ItemType Directory -Path $Folder -Force | Out-Null

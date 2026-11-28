@@ -1,8 +1,9 @@
 # shell/powershell/profile.ps1: THE ROOT FILE FOR POWERSHELL (pwsh 7.4 and later; Windows PowerShell 5.1 reads it
 # too, where that costs nothing). PowerShell's own profile is a two-line stub that dot-sources this file: install/link
 # writes it on macOS and Linux, install/link.ps1 on Windows. First the environment and the PATH, for every shell;
-# then, for a person at a terminal only, the aliases, the functions, the keys and the tools; last this machine's
-# untracked local.ps1. The repository finds its own place: no path of any machine is written here.
+# then, for a person at a terminal only, a person's exports, the aliases, the functions, the keys and the tools (a
+# program's session loses those exports instead); last this machine's untracked local.ps1. The repository finds its
+# own place: no path of any machine is written here.
 # Every file here is plain ASCII: Windows PowerShell 5.1 reads a file without a byte order mark as ANSI.
 
 $env:DOTFILES = [System.IO.Path]::GetFullPath([System.IO.Path]::Combine($PSScriptRoot, '..', '..'))
@@ -33,10 +34,18 @@ Remove-Item -Path Env:DOTFILES_PERSON -ErrorAction Ignore
 . (Join-Path $PSScriptRoot 'path.ps1')
 
 if ($DOTFILES_IS_PERSON) {
+  . (Join-Path $PSScriptRoot 'env-person.ps1')
   . (Join-Path $PSScriptRoot 'aliases.ps1')
   . (Join-Path $PSScriptRoot 'functions.ps1')
   . (Join-Path $PSScriptRoot 'keys.ps1')     # before tools.ps1: vi mode resets every key, and the tools add theirs
   . (Join-Path $PSScriptRoot 'tools.ps1')
+} else {
+  # What the program that started this session may carry from a person's terminal goes: every name env-person.ps1
+  # sets, and ripgrep's file (shell/shared/agent.sh's _dots_forget_person_exports, in PowerShell's words).
+  $dotfilesNames = @([regex]::Matches([System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'env-person.ps1')),
+      '(?m)^\s*\$env:([A-Za-z_][A-Za-z0-9_]*)\s*=') | ForEach-Object { $_.Groups[1].Value }) + 'RIPGREP_CONFIG_PATH'
+  foreach ($dotfilesName in $dotfilesNames) { Remove-Item -LiteralPath "Env:$dotfilesName" -ErrorAction Ignore }
+  Remove-Variable -Name dotfilesNames, dotfilesName -ErrorAction Ignore
 }
 
 # This machine's own lines (tokens, a name, an address, a path of this machine). Not in git.
