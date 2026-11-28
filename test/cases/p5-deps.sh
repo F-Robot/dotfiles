@@ -2,7 +2,7 @@
 # test/run.sh, which gives it expect, has, lnk, snapshot, REPO, T, H and BARE. Every check runs in made-up home
 # folders, with fake package managers where one is called: nothing is installed and nothing is fetched.
 
-CASE_EXPECT=71
+CASE_EXPECT=74
 
 # ---- an --undo that cannot finish keeps its record, says FAILED, ends non-zero; the next --undo finishes it ----
 H8="$T/home8"; mkdir -p "$H8/.config/kitty"; echo old >"$H8/.config/kitty/kitty.conf"; echo "export MINE=1" >"$H8/.zshrc"
@@ -313,3 +313,27 @@ printf 'pm2\tshell\tpm2\tnpm:pm2\tnpm:pm2\tnpm:pm2\t-\trequired\ta test row\n' >
 expect "run from a folder whose .nvmrc names another node, both POSIX scripts check npm's rows under nvm's default node" 'has "^ok        pm2" "$D22/mac.out" && has "^ok        pm2" "$D22/deb.out"'
 (cd "$D22/project" && env -i HOME="$D22/home" PATH="$BARE" HOMEBREW_PREFIX="$D22/prefix" DOTS_OS=macos /bin/bash "$REPO/bin/dots" update >"$D22/dots.out" 2>&1)
 expect "dots update, run from such a folder, updates npm's global packages under nvm's default node" 'has "^npm\(26\) update -g$" "$D22/npm.log" && ! has "^npm\(24\)" "$D22/npm.log"'
+
+# ---- a bare Mac: no dotfiles shell yet, so ~/.local/bin is not on the PATH; the installers put uv and the
+# assistant's CLI there, and the script must still find them after their install (and pre-commit behind uv) ----
+D23="$T/bare23"; mkdir -p "$D23/fake" "$D23/fx" "$D23/home"
+printf '#!/bin/sh\nurl=""; out=""\nwhile [ $# -gt 0 ]; do case "$1" in -o) out="$2"; shift ;; http*) url="$1" ;; esac; shift; done\necho "$url" >>"%s/curl.log"\nf="%s/$(printf "%%s" "$url" | tr "/:" "__")"\n[ -f "$f" ] || exit 22\nif [ -n "$out" ]; then cp "$f" "$out"; else cat "$f"; fi\n' "$D23" "$D23/fx" >"$D23/fake/curl"; chmod +x "$D23/fake/curl"
+printf '#!/bin/sh\nmkdir -p "$HOME/.local/bin"\nprintf "#!/bin/sh\\n[ \\"\\$1 \\$2\\" = \\"tool install\\" ] && printf \\"#!/bin/sh\\\\\\\\n\\" >\\"\\$HOME/.local/bin/\\$3\\" && chmod +x \\"\\$HOME/.local/bin/\\$3\\"\\nexit 0\\n" >"$HOME/.local/bin/uv"; chmod +x "$HOME/.local/bin/uv"\necho "everything is installed!"\n' >"$D23/fx/https___astral.sh_uv_0.13.10_install.sh"
+printf '#!/bin/sh\nmkdir -p "$HOME/.local/bin"; printf "#!/bin/sh\\n" >"$HOME/.local/bin/claude"; chmod +x "$HOME/.local/bin/claude"\necho "Installation complete!"\n' >"$D23/fx/https___claude.ai_install.sh"
+{ printf 'uv\twork\tuv\tspecial:uv\tspecial:uv\twinget:astral-sh.uv\t0.13.10\trequired\ta test row\n'
+  printf 'pre-commit\twork\tpre-commit\tspecial:uv_tool:pre-commit\tspecial:uv_tool:pre-commit\tspecial:uv_tool:pre-commit\t-\trequired\ta test row\n'
+  printf 'claude\twork\tclaude\tspecial:claude\tspecial:claude\tspecial:claude\t2.1.332\trequired\ta test row\n'; } >"$D23/list.tsv"
+env -i HOME="$D23/home" PATH="$D23/fake:$BARE" DEPS_TEST=1 DEPS_NO_BREW=1 DEPS_LIST="$D23/list.tsv" zsh "$REPO/deps/dependencies-macos.zsh" >"$D23/mac.out" 2>&1
+expect "on a bare Mac (no ~/.local/bin on the PATH), uv, pre-commit behind it, and the assistant's CLI are found after their installers ran" 'has "installed: uv" "$D23/mac.out" && has "installed: pre-commit" "$D23/mac.out" && has "installed: claude" "$D23/mac.out" && ! has "NOT installed" "$D23/mac.out"'
+# ---- the SQL Server driver needs a person at a terminal: with none, the summary says so, not "NOT installed" ----
+printf 'sql server driver\twork\todbc:No Such Driver 99\tspecial:msodbcsql\tspecial:msodbcsql\twinget:Microsoft.msodbcsql.18\t-\trequired\ta test row\n' >"$D23/driver.tsv"
+env -i HOME="$D23/home" PATH="$D23/fake:$BARE" DEPS_TEST=1 DEPS_NO_BREW=1 DEPS_LIST="$D23/driver.tsv" DEPS_TTY="$D23/no-terminal-here/tty" zsh "$REPO/deps/dependencies-macos.zsh" >"$D23/drv-mac.out" 2>&1
+env -i HOME="$D23/home" PATH="$D23/fake:$BARE" DEPS_TEST=1 DEPS_LIST="$D23/driver.tsv" DEPS_TTY="$D23/no-terminal-here/tty" DEPS_OS_RELEASE=/dev/null /bin/bash "$REPO/deps/dependencies-debian.bash" >"$D23/drv-deb.out" 2>&1
+expect "with no terminal, the driver's row says it needs a person, with the command to run in a terminal, and is not counted as NOT installed (both POSIX scripts)" 'has "needs a person" "$D23/drv-mac.out" && has "in a terminal" "$D23/drv-mac.out" && ! has "NOT installed: sql server driver" "$D23/drv-mac.out" && has "needs a person" "$D23/drv-deb.out" && ! has "NOT installed: sql server driver" "$D23/drv-deb.out"'
+# ---- a PowerShell module comes from the PowerShell Gallery by name: a fresh pwsh asks Microsoft's artifact registry
+# first (priority 40), which answers a version range with "Not Found" ----
+printf '#!/bin/sh\necho "pwsh $*" >>"%s/pwsh.log"\nexit 1\n' "$D23" >"$D23/fake/pwsh"; chmod +x "$D23/fake/pwsh"
+printf 'pester\teditor\tpsmodule:Pester@5.7.1\tpsmodule:Pester@5.7.1\tpsmodule:Pester@5.7.1\tpsmodule:Pester@5.7.1\t-\trequired\ta test row\n' >"$D23/pester.tsv"
+env -i HOME="$D23/home" PATH="$D23/fake:$BARE" DEPS_TEST=1 DEPS_NO_BREW=1 DEPS_LIST="$D23/pester.tsv" zsh "$REPO/deps/dependencies-macos.zsh" >/dev/null 2>&1
+env -i HOME="$D23/home" PATH="$D23/fake:$BARE" DEPS_TEST=1 DEPS_LIST="$D23/pester.tsv" /bin/bash "$REPO/deps/dependencies-debian.bash" >/dev/null 2>&1
+expect "a PowerShell module is installed from the PowerShell Gallery by name (both POSIX scripts; the Windows script and dots.ps1 by their text)" '[ "$(grep -c "Install-PSResource -Name .Pester. -Version .\[5.7.1,). -Repository PSGallery" "$D23/pwsh.log")" = 2 ] && grep -q "Install-PSResource -Name \$name -Version \"\[\$min,)\" -Repository PSGallery" "$REPO/deps/dependencies-windows.ps1" && grep -q "Update-PSResource -Name \$m -Repository PSGallery" "$REPO/bin/dots.ps1"'
