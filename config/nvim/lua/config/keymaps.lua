@@ -3,11 +3,8 @@
 -- Add any additional keymaps here
 local map = vim.keymap.set
 
-map({ "n", "v" }, "gf", function()
-  LazyVim.format({ force = true })
-end, { desc = "Format" })
-
-map("n", "J", vim.diagnostic.open_float, { desc = "Line Diagnostics" })
+-- gf (open the file under the cursor) and J (join lines) are neovim's own. Format is LazyVim's <leader>cf;
+-- the line's diagnostics are <leader>cd, or neovim's own <C-w>d.
 
 -- (Blank lines above or below the cursor, with a count: neovim's own [<Space> and ]<Space> since 0.11.)
 
