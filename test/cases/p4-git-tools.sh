@@ -51,7 +51,7 @@ expect "fbr and flog say so, in both shells, when fzf is not installed (and run 
 expect "fd's own ignore file leaves out .git (with --hidden, fd shows it otherwise)" \
   'has "^\.git/$" "$REPO/config/fd/ignore"'
 expect "fzf's file lists leave out .git and node_modules (no more fd --no-ignore)" \
-  'has "^export FZF_DEFAULT_COMMAND='"'"'fd --type f --hidden --exclude \.git'"'"'$" "$REPO/shell/shared/env.sh" && has "^export FZF_CTRL_T_COMMAND='"'"'fd --type f --hidden --exclude \.git " "$REPO/shell/shared/env.sh" && ! has "fd --no-ignore" "$REPO/shell/shared/env.sh"'
+  'has "^export FZF_DEFAULT_COMMAND='"'"'fd --type f --hidden --exclude \.git'"'"'$" "$REPO/shell/shared/env-person.sh" && has "^export FZF_CTRL_T_COMMAND='"'"'fd --type f --hidden --exclude \.git " "$REPO/shell/shared/env-person.sh" && ! has "fd --no-ignore" "$REPO/shell/shared/env-person.sh"'
 FD=""; installed fd && FD=fd; [ -z "$FD" ] && installed fdfind && FD=fdfind
 mkdir -p "$T/p4fd/tree/.git" "$T/p4fd/xdg"; : >"$T/p4fd/tree/.git/HEAD"; : >"$T/p4fd/tree/kept.txt"
 ln -s "$REPO/config/fd" "$T/p4fd/xdg/fd"
