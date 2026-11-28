@@ -2,7 +2,7 @@
 # test/run.sh, which gives it expect, has, lnk, snapshot, REPO, T, H and BARE. Every check runs in made-up home
 # folders, with fake package managers where one is called: nothing is installed and nothing is fetched.
 
-CASE_EXPECT=59
+CASE_EXPECT=60
 
 # ---- an --undo that cannot finish keeps its record, says FAILED, ends non-zero; the next --undo finishes it ----
 H8="$T/home8"; mkdir -p "$H8/.config/kitty"; echo old >"$H8/.config/kitty/kitty.conf"; echo "export MINE=1" >"$H8/.zshrc"
@@ -240,3 +240,6 @@ printf 'awscli\twork\taws\tbrew:awscli\tspecial:awscli\twinget:Amazon.AWSCLI\t2.
 env -i HOME="$D18/home" PATH="$D18/fake:$BARE" DEPS_TEST=1 DEPS_ARCH=x86_64 DEPS_LIST="$D18/list.tsv" /bin/bash "$REPO/deps/dependencies-debian.bash" >"$D18/out" 2>&1
 expect "Debian's aws comes from Amazon's own v2 installer at the row's pin, into ~/.local without sudo" 'has "^https://awscli.amazonaws.com/awscli-exe-linux-x86_64-2.42.5.zip$" "$D18/curl.log" && has "^install -i $D18/home/.local/aws-cli -b $D18/home/.local/bin" "$D18/install.log" && has "installed: awscli" "$D18/out"'
 expect "the Windows script finds an app by its winget id, and takes the desktop group's optional rows with -Only desktop" 'has "winget list --exact --id" "$W" && has "desktop" "$W"'
+
+# ---- Pester: a floor, not an exact pin: the oldest version proven to run the PowerShell tests (the hosted run's) ----
+expect "the pester row asks for Pester 5.7.1 or later in its check and its three ways" 'awk -F"\t" "\$1==\"pester\" {f=1; ok=(\$3==\"psmodule:Pester@5.7.1\" && \$4==\"psmodule:Pester@5.7.1\" && \$5==\"psmodule:Pester@5.7.1\" && \$6==\"psmodule:Pester@5.7.1\")} END{exit !(f && ok)}" "$REPO/deps/list.tsv"'
