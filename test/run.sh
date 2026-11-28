@@ -14,7 +14,7 @@
 #   4. both shells hold the SAME shared aliases and the SAME shared exports;
 #   5. no file of the repository (one git tracks, or one it would add: an untracked file that is not ignored)
 #      holds a path of a machine, a secret pattern or an email address (and the patterns catch planted samples);
-#   6. the one dependency list is well formed and both scripts can do everything it asks of them;
+#   6. (the dependency list's own checks live beside its scripts' tests, in test/cases/p5-deps.sh);
 #   7. the session launcher, with a fake kitty and a fake CLI: ids made once and reused, the panes placed,
 #      a second window refused, no start without a terminal, each team its own number, a record looked for where
 #      it is and never by a pattern made of the home folder's path.

@@ -1,0 +1,56 @@
+# The repository's own tests on the three systems it supports, on every push and pull request.
+#   posix:      test/run.sh (bash 3.2 and later, zsh) on macOS and Ubuntu, in made-up home folders.
+#   powershell: the Pester tests (test/powershell/run.ps1) on Windows, macOS and Ubuntu.
+# Nothing is installed on the runner's real home folder, and no secret is read: the token is read-only and is not
+# left in the checkout.
+name: test
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  posix:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: zsh (Ubuntu has none)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y zsh
+      - name: Pester 5 for the PowerShell checks test/run.sh makes where pwsh is installed
+        shell: pwsh
+        run: Install-Module -Name Pester -RequiredVersion 5.7.1 -Force -Scope CurrentUser -SkipPublisherCheck
+      - name: test/run.sh
+        run: bash test/run.sh
+
+  powershell:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Pester 5
+        shell: pwsh
+        run: Install-Module -Name Pester -RequiredVersion 5.7.1 -Force -Scope CurrentUser -SkipPublisherCheck
+      - name: the Pester tests
+        shell: pwsh
+        run: pwsh -NoProfile -File test/powershell/run.ps1
