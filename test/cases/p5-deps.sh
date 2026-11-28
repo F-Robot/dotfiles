@@ -2,7 +2,7 @@
 # test/run.sh, which gives it expect, has, lnk, snapshot, REPO, T, H and BARE. Every check runs in made-up home
 # folders, with fake package managers where one is called: nothing is installed and nothing is fetched.
 
-CASE_EXPECT=65
+CASE_EXPECT=66
 
 # ---- an --undo that cannot finish keeps its record, says FAILED, ends non-zero; the next --undo finishes it ----
 H8="$T/home8"; mkdir -p "$H8/.config/kitty"; echo old >"$H8/.config/kitty/kitty.conf"; echo "export MINE=1" >"$H8/.zshrc"
@@ -259,3 +259,10 @@ expect "on Debian an apt row below its floor is said (apt has no newer one) and 
 
 # ---- after installing a node beside the default, the scripts go back to the default: npm rows land in it ----
 expect "after the 24 is installed beside it, both POSIX scripts go back to the default node before the rows after it" 'awk "/^nvm install v24.22.3\$/{b=1; next} b && /^nvm use default\$/{ok=1} END{exit !ok}" "$D15/nvm-mac.log" && awk "/^nvm install v24.22.3\$/{b=1; next} b && /^nvm use default\$/{ok=1} END{exit !ok}" "$D15/nvm.log"'
+
+# ---- a SHADOW line prints the mv ONLY when Homebrew's copy is installed; otherwise "first: brew install", no mv ----
+D20="$T/gs20"; mkdir -p "$D20/hand" "$D20/prefix/bin" "$D20/home"
+printf '#!/bin/sh\necho 10.06.0\n' >"$D20/hand/gs"; chmod +x "$D20/hand/gs"            # no gs in Homebrew's folder here
+env -i HOME="$D20/home" PATH="$D20/hand:$D20/prefix/bin:$BARE" HOMEBREW_PREFIX="$D20/prefix" DEPS_TEST=1 DEPS_NO_BREW=1 DEPS_LIST="$D19/list.tsv" zsh "$REPO/deps/dependencies-macos.zsh" --check >"$D20/mac.out" 2>&1
+env -i HOME="$D20/home" PATH="$D20/hand:$D20/prefix/bin:$BARE" HOMEBREW_PREFIX="$D20/prefix" DOTS_OS=macos /bin/bash "$REPO/bin/dots" doctor >"$D20/doctor.out" 2>&1
+expect "with no Homebrew copy installed, a SHADOW line says first: brew install, and prints no mv (both the check and doctor)" 'has "^SHADOW .*$D20/hand/gs.*first: brew install ghostscript" "$D20/mac.out" && ! grep "^SHADOW" "$D20/mac.out" | grep -q " mv " && has "^SHADOW .*$D20/hand/gs.*first: brew install ghostscript" "$D20/doctor.out" && ! grep "^SHADOW" "$D20/doctor.out" | grep -q " mv "'
