@@ -1,0 +1,24 @@
+# config/readline/inputrc: readline's keys, for bash and every other program that reads its lines through
+# readline (linked as ~/.inputrc). A ~/.inputrc REPLACES the system's own file, so that one is read first: on Debian
+# and Ubuntu it holds the Home, End and Delete keys.
+$include /etc/inputrc
+
+set completion-ignore-case on        # Tab completes with any case
+set show-all-if-ambiguous on         # one Tab shows every choice
+set mark-symlinked-directories on    # a link to a folder completes with its slash
+
+# Newer readline only (7.0 and later; macOS's own bash 3.2 has an older one and leaves these out unread).
+$if version >= 7.0
+  set colored-stats on               # the choices coloured by their kind
+  set colored-completion-prefix on   # what is typed already, coloured in each choice
+$endif
+
+$if Bash
+  # vi mode is bash's own setting (shell/bash/options.sh); these are its keys: the history by what is typed.
+  set keymap vi-insert
+  "\e[A": history-search-backward
+  "\e[B": history-search-forward
+  set keymap vi-command
+  "k": history-search-backward
+  "j": history-search-forward
+$endif

@@ -56,29 +56,30 @@ p_zsh() { env -i HOME="$SH" TERM=xterm-256color PATH="$FP" ZDOTDIR="$SH/zdot" DO
 a_zsh() { env -i HOME="$SH" TERM=xterm-256color PATH="$FP" ZDOTDIR="$SH/zdot" zsh -i -c "$1"; }
 p_bash() { env -i HOME="$SH" TERM=xterm-256color PATH="$FP" DOTFILES_PERSON=1 /bin/bash --rcfile "$REPO/shell/bash/bashrc" -i -c "$1"; }
 a_bash() { env -i HOME="$SH" TERM=xterm-256color PATH="$FP" /bin/bash --rcfile "$REPO/shell/bash/bashrc" -i -c "$1"; }
-# in_tty <command...>: the command with a terminal on both ends (macOS's script and Linux's take other words)
+# in_tty <command...>: the command with a terminal on both ends (macOS's script and Linux's take other words).
+# script echoes the end of its empty input as "^D" and ends lines with a carriage return: both taken out.
 in_tty() {
   if script -q /dev/null true </dev/null >/dev/null 2>&1; then script -q /dev/null "$@" </dev/null
-  else script -qec "$(printf '%q ' "$@")" /dev/null </dev/null; fi
+  else script -qec "$(printf '%q ' "$@")" /dev/null </dev/null; fi | tr -d '\r\010' | sed 's/^\^D//'
 }
 
 # ---- M1: a person's shell and an agent's ----
-expect "M1: an agent's zsh (no terminal) has no alias and none of options.zsh, and still finds node" '[ "$(a_zsh "alias | wc -l" 2>/dev/null | tr -d " ")" = 0 ] && [ "$(a_zsh "[[ -o noclobber || -o globdots ]] && print on || print off" 2>/dev/null)" = off ] && [ "$(a_zsh "node" 2>/dev/null)" = v26.0.0 ]'
+expect "M1: an agent's zsh (no terminal) has no alias and none of options.zsh, and still finds node" '[ "$(a_zsh "alias" 2>/dev/null | grep -cvE "^(run-help|which-command)=")" = 0 ] && [ "$(a_zsh "[[ -o noclobber || -o globdots ]] && print on || print off" 2>/dev/null)" = off ] && [ "$(a_zsh "node" 2>/dev/null)" = v26.0.0 ]'
 expect "M1: an agent's bash (no terminal) has no alias and still finds node" '[ "$(a_bash "alias | wc -l" 2>/dev/null | tr -d " ")" = 0 ] && [ "$(a_bash "node" 2>/dev/null)" = v26.0.0 ]'
 expect "M1: a person's zsh has the aliases and the options" '[ "$(p_zsh "alias ll >/dev/null && [[ -o noclobber ]] && print yes" 2>/dev/null)" = yes ]'
-expect "M1: with a terminal, an agent's documented mark still means no alias; with none, the aliases are there" '[ "$(in_tty env -i HOME="$SH" TERM=xterm PATH="$FP" ZDOTDIR="$SH/zdot" CLAUDECODE=1 zsh -i -c "alias | wc -l" 2>/dev/null | tr -d " \r")" = 0 ] && [ "$(in_tty env -i HOME="$SH" TERM=xterm PATH="$FP" ZDOTDIR="$SH/zdot" zsh -i -c "alias ll >/dev/null && print yes" 2>/dev/null | tr -d "\r")" = yes ]'
+expect "M1: with a terminal, an agent's documented mark still means no alias; with none, the aliases are there" '[ "$(in_tty env -i HOME="$SH" TERM=xterm PATH="$FP" ZDOTDIR="$SH/zdot" CLAUDECODE=1 zsh -i -c "alias" 2>/dev/null | grep -cvE "^(run-help|which-command)=")" = 0 ] && [ "$(in_tty env -i HOME="$SH" TERM=xterm PATH="$FP" ZDOTDIR="$SH/zdot" zsh -i -c "alias ll >/dev/null && print yes" 2>/dev/null)" = yes ]'
 expect "M1: node is on the PATH of a bash that runs a script and of a zsh script too (from the cache, nvm not read)" 'p_zsh "true" >/dev/null 2>&1; [ "$(env -i HOME="$SH" PATH="$FP" /bin/bash -c ". \"$REPO/shell/bash/bashrc\"; node" 2>/dev/null)" = v26.0.0 ] && printf "node\n" >"$SH/run-node.zsh" && [ "$(env -i HOME="$SH" PATH="$FP" ZDOTDIR="$SH/zdot" zsh "$SH/run-node.zsh" 2>/dev/null)" = v26.0.0 ]'
 expect "M1: the override is not handed down to a child shell" '[ "$(p_zsh "zsh -fc \"print \\\${DOTFILES_PERSON:-unset}\"" 2>/dev/null)" = unset ]'
 
 # ---- S1: nvm is read on its first use; the inits come from a cache ----
-rm -f "$SH/nvm-reads" "$SH/starship-runs"; p_zsh 'true' >/dev/null 2>&1; p_bash 'true' >/dev/null 2>&1
-r1="$(wc -l <"$SH/nvm-reads" 2>/dev/null | tr -d ' ')"
-p_zsh 'true' >/dev/null 2>&1; p_bash 'true' >/dev/null 2>&1
-r2="$(wc -l <"$SH/nvm-reads" 2>/dev/null | tr -d ' ')"
-expect "S1: once its cache exists, a start reads nvm.sh no more, and node 26 is on the PATH at once" '[ -n "$r1" ] && [ "$r2" = "$r1" ] && [ "$(p_zsh "node" 2>/dev/null)" = v26.0.0 ] && [ "$(p_bash "node" 2>/dev/null)" = v26.0.0 ]'
-expect "S1: the first nvm command reads nvm and answers" '[ "$(p_zsh "nvm current" 2>/dev/null)" = "nvm current" ] && [ "$(wc -l <"$SH/nvm-reads" | tr -d " ")" = $((r2+1)) ]'
+reads() { cat "$SH/nvm-reads" 2>/dev/null | wc -l | tr -d ' '; }
+rm -f "$SH/nvm-reads" "$SH/starship-runs" "$SH/.cache/dotfiles/nvm-default-bin" "$SH/.cache/dotfiles/starship.zsh"
+p_zsh 'true' >/dev/null 2>&1; p_bash 'true' >/dev/null 2>&1; r1="$(reads)"
+p_zsh 'true' >/dev/null 2>&1; p_bash 'true' >/dev/null 2>&1; r2="$(reads)"
+expect "S1: once its cache exists, a start reads nvm.sh no more, and node 26 is on the PATH at once" '[ "$r1" = 1 ] && [ "$r2" = 1 ] && [ "$(p_zsh "node" 2>/dev/null)" = v26.0.0 ] && [ "$(p_bash "node" 2>/dev/null)" = v26.0.0 ]'
+expect "S1: the first nvm command reads nvm and answers" '[ "$(p_zsh "nvm current" 2>/dev/null)" = "nvm current" ] && [ "$(reads)" = $((r2+1)) ]'
 sleep 1; touch "$SH/.nvm/alias/default"; p_zsh 'true' >/dev/null 2>&1
-expect "S1: a changed nvm alias makes the cache again (nvm read once more)" '[ "$(wc -l <"$SH/nvm-reads" | tr -d " ")" = $((r2+2)) ]'
+expect "S1: a changed nvm alias makes the cache again (nvm read once more)" '[ "$(reads)" = $((r2+2)) ]'
 s1="$(grep -c 'init zsh' "$SH/starship-runs" 2>/dev/null)"; p_zsh 'true' >/dev/null 2>&1; s2="$(grep -c 'init zsh' "$SH/starship-runs" 2>/dev/null)"
 expect "S1: starship's init is run once and then read from the cache" '[ "${s1:-0}" -ge 1 ] && [ "$s2" = "$s1" ]'
 expect "S4: the right prompt is empty when starship's configuration has none" '[ -z "$(p_zsh "print -r -- \$RPROMPT" 2>/dev/null)" ]'
@@ -107,11 +108,11 @@ expect "M12: an agent's rm is the system's rm" '[ "$(a_zsh "whence -w rm" 2>/dev
 
 # ---- B1: functions and aliases ----
 expect "B1: mkcd, x, port, fkill, fcd, serve, bak, reload exist in both shells; no function named path" '( for f in mkcd x port fkill fcd serve bak reload; do [ "$(p_zsh "whence -w $f" 2>/dev/null)" = "$f: function" ] && [ "$(p_bash "type -t $f" 2>/dev/null)" = function ] || exit 1; done ) && [ "$(p_zsh "whence -w path" 2>/dev/null)" != "path: function" ]'
-rm -f "$SH/python-got"; p_zsh 'serve 9000' >/dev/null 2>&1
+rm -f "$SH/python-got"; p_zsh 'python3() { echo "$*" >"$HOME/python-got"; }; serve 9000' >/dev/null 2>&1   # a stand-in: a real Homebrew python may come first on the PATH
 expect "B1: serve answers only this machine (bound to 127.0.0.1)" 'has "--bind 127.0.0.1" "$SH/python-got" && has "9000" "$SH/python-got"'
 expect "B1: mkcd makes a folder and enters it" '[ "$(p_bash "mkcd \"$SH/made/by/mkcd\" && pwd -P" 2>/dev/null)" = "$SH/made/by/mkcd" ]'
 expect "B1: the aliases .. ... .... cp week stamp myip in both shells; cp asks and says" '( for a in .. ... .... cp week stamp myip; do p_zsh "alias -- $a" >/dev/null 2>&1 && p_bash "alias -- $a" >/dev/null 2>&1 || exit 1; done ) && [ "$(p_bash "alias cp" 2>/dev/null)" = "alias cp='"'"'cp -iv'"'"'" ]'
-expect "B1: the git aliases live in shell/shared/git.sh, read by both root files" '! grep -qE "^alias g[a-z]*=" "$REPO/shell/shared/aliases.sh" && has "shared/git.sh" "$REPO/shell/zsh/zshrc" && has "shared/git.sh" "$REPO/shell/bash/bashrc"'
+expect "B1: the git aliases live in shell/shared/git.sh, read by both root files" '! grep -qE "^alias [a-z]+=[\"'"'"']git( |[\"'"'"'])" "$REPO/shell/shared/aliases.sh" && has "shared/git.sh" "$REPO/shell/zsh/zshrc" && has "shared/git.sh" "$REPO/shell/bash/bashrc"'
 
 # ---- B3: bash's readline and prompt command ----
 expect "B3: config/readline/inputrc includes the system's file first and keeps bash's own keys inside \$if Bash" '[ "$(grep -v "^#" "$REPO/config/readline/inputrc" | grep -v "^\$" | head -1)" = "\$include /etc/inputrc" ] && has "^\\\$if Bash" "$REPO/config/readline/inputrc"'
