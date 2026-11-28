@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# install/macos-defaults: a few macOS settings a keyboard-first machine wants. It never runs by itself: nothing in
+# this repository calls it, and it changes nothing unless you ask.
+#
+#   install/macos-defaults            says each setting, what it is now and what it would become; changes nothing
+#   install/macos-defaults --apply    makes them, at a terminal, after you type yes (each is undone by hand with
+#                                     `defaults delete <domain> <key>`; the line printed beside each says it)
+#
+# The settings:
+#   - keys repeat fast, and a held key repeats instead of offering accents (the editor's motions repeat);
+#   - Finder shows every file's extension;
+#   - screenshots go to ~/Pictures/Screenshots, not the desktop.
+set -u
+APPLY=0
+case "${1:-}" in
+  --apply) APPLY=1 ;;
+  "") ;;
+  -h|--help) awk 'NR>1 && !/^#/{exit} NR>1' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+  *) echo "unknown argument: $1" >&2; exit 2 ;;
+esac
+say() { printf '%s\n' "$*"; }
+SHOTS="$HOME/Pictures/Screenshots"
+# domain, key, type, value, in words
+SETTINGS="NSGlobalDomain	KeyRepeat	-int	2	keys repeat fast (2: 30 ms a repeat)
+NSGlobalDomain	InitialKeyRepeat	-int	15	a held key starts repeating after 225 ms
+NSGlobalDomain	ApplePressAndHoldEnabled	-bool	false	a held key repeats instead of offering accents
+NSGlobalDomain	AppleShowAllExtensions	-bool	true	Finder shows every file's extension
+com.apple.screencapture	location	-string	$SHOTS	screenshots go to ~/Pictures/Screenshots"
+
+if [ "$APPLY" = 1 ]; then
+  [ -t 0 ] || { say "install/macos-defaults --apply needs a terminal: it asks you first. Nothing was changed."; exit 1; }
+  say "These settings will be made:"
+  printf '%s\n' "$SETTINGS" | awk -F'\t' '{print "  " $5}'
+  printf 'Type yes to make them: '
+  read -r answer || answer=""
+  [ "$answer" = yes ] || { say "Not made. Nothing was changed."; exit 1; }
+fi
+
+n=0; bad=0
+while IFS="$(printf '\t')" read -r domain key type value words; do
+  n=$((n+1))
+  now="$(defaults read "$domain" "$key" 2>/dev/null || echo "not set")"
+  if [ "$APPLY" = 0 ]; then
+    say "WOULD  $words: $domain $key, now $now, to $value   (undo: defaults delete $domain $key)"
+    continue
+  fi
+  if [ "$key" = location ]; then mkdir -p "$value"; fi
+  if defaults write "$domain" "$key" "$type" "$value"; then say "done   $words (undo: defaults delete $domain $key)"
+  else say "FAILED $words"; bad=$((bad+1)); fi
+done <<SETTINGS_END
+$SETTINGS
+SETTINGS_END
+
+if [ "$APPLY" = 0 ]; then say "SUMMARY: $n setting(s) said. Nothing was changed. install/macos-defaults --apply makes them."; exit 0; fi
+say "SUMMARY: $((n - bad)) of $n made. Log out and in again (or restart Finder and the screenshot tool) for each to show."
+[ "$bad" = 0 ]
