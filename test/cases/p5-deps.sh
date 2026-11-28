@@ -2,7 +2,7 @@
 # test/run.sh, which gives it expect, has, lnk, snapshot, REPO, T, H and BARE. Every check runs in made-up home
 # folders, with fake package managers where one is called: nothing is installed and nothing is fetched.
 
-CASE_EXPECT=11
+CASE_EXPECT=14
 
 # ---- an --undo that cannot finish keeps its record, says FAILED, ends non-zero; the next --undo finishes it ----
 H8="$T/home8"; mkdir -p "$H8/.config/kitty"; echo old >"$H8/.config/kitty/kitty.conf"; echo "export MINE=1" >"$H8/.zshrc"
@@ -56,3 +56,18 @@ expect "Debian's delta comes from its release at the row's version (Debian 12 ha
 rm -f "$D10/home/.local/bin/gitleaks"; printf '%s  gitleaks_8.30.1_linux_x64.tar.gz\n' 0000000000000000000000000000000000000000000000000000000000000000 >"$FX/gitleaks_8.30.1_checksums.txt"
 p5_deb10 >"$D10/run2.out" 2>&1
 expect "a download whose sha256 is not the one its project publishes is refused, and nothing is installed" 'has "is not the one its project publishes" "$D10/run2.out" && has "NOT installed: gitleaks" "$D10/run2.out" && [ ! -e "$D10/home/.local/bin/gitleaks" ]'
+
+# ---- uv from its own installer at the row's version, and the Python tools through it (pre-commit, pynvim) ----
+D11="$T/deps11"; mkdir -p "$D11/fake" "$D11/fixtures" "$D11/home"
+printf '#!/bin/sh\nout=""; url=""\nwhile [ $# -gt 0 ]; do case "$1" in -o) out="$2"; shift ;; http*) url="$1" ;; esac; shift; done\necho "$url" >>"%s/curl.log"\nf="%s/${url##*/}"\n[ -f "$f" ] || exit 22\nif [ -n "$out" ]; then cp "$f" "$out"; else cat "$f"; fi\n' "$D11" "$D11/fixtures" >"$D11/fake/curl"
+printf '#!/bin/sh\n# uv'"'"'s installer, made up: puts a uv in ~/.local/bin that writes down each call and makes the tool it installs\nmkdir -p "$HOME/.local/bin"\nprintf '"'"'#!/bin/sh\\necho "uv $*" >>"%s/uv.log"\\n[ "$1 $2" = "tool install" ] && printf "#!/bin/sh\\\\n" >"$HOME/.local/bin/$3" && chmod +x "$HOME/.local/bin/$3"\\n'"'"' >"$HOME/.local/bin/uv"\nchmod +x "$HOME/.local/bin/uv"\n' "$D11" >"$D11/fixtures/install.sh"
+chmod +x "$D11/fake/curl"
+{ printf 'uv\twork\tuv\tspecial:uv:0.13.10\tspecial:uv:0.13.10\trequired\ta test row\n'
+  printf 'pre-commit\twork\tpre-commit\tspecial:uv_tool:pre-commit\tspecial:uv_tool:pre-commit\trequired\ta test row\n'; } >"$D11/list.tsv"
+p5_env11() { env -i HOME="$D11/home" PATH="$D11/fake:$D11/home/.local/bin:$BARE" DEPS_TEST=1 DEPS_NO_BREW=1 DEPS_LIST="$D11/list.tsv" "$@"; }
+p5_env11 zsh "$REPO/deps/dependencies-macos.zsh" >"$D11/mac.out" 2>&1
+expect "macOS: uv comes from its own installer at the row's version, and pre-commit through uv tool install" 'has "^https://astral.sh/uv/0.13.10/install.sh$" "$D11/curl.log" && has "^uv tool install pre-commit$" "$D11/uv.log" && has "installed: uv" "$D11/mac.out" && has "installed: pre-commit" "$D11/mac.out"'
+rm -rf "$D11/home"; mkdir -p "$D11/home"; : >"$D11/curl.log"; : >"$D11/uv.log"
+p5_env11 /bin/bash "$REPO/deps/dependencies-debian.bash" >"$D11/deb.out" 2>&1
+expect "Debian: the same: uv from its own installer at the row's version, then pre-commit through it" 'has "^https://astral.sh/uv/0.13.10/install.sh$" "$D11/curl.log" && has "^uv tool install pre-commit$" "$D11/uv.log" && has "installed: pre-commit" "$D11/deb.out"'
+expect "the list holds pre-commit as a required row through uv, and the editor's python provider through uv on macOS" 'has "^pre-commit	work	pre-commit	special:uv_tool:pre-commit	special:uv_tool:pre-commit	required	" "$REPO/deps/list.tsv" && has "^python provider	editor	[^	]*	special:uv_tool:pynvim	" "$REPO/deps/list.tsv" && ! has "^special_pynvim\(\)" "$REPO/deps/dependencies-macos.zsh"'
