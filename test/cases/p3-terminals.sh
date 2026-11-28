@@ -19,7 +19,7 @@ expect "kitty: cmd+w asks before it closes a pane where a program runs, and no k
 expect "kitty: the tab bar stays hidden" 'grep -qE "^tab_bar_min_tabs +999$" "$KC/config/tabbar.conf"'
 
 # kitty's own loader, when kitty is on this machine: the whole configuration read with no bad line, the features
-# on the family, no font_features entry, the scrollback. It runs with a home folder under $T.
+# on the family, no font_features entry, the scrollback (the pager's history in bytes). It runs with a home under $T.
 p3_kitty=""
 for k in kitty /Applications/kitty.app/Contents/MacOS/kitty "$HOME/.local/kitty.app/bin/kitty"; do
   if command -v "$k" >/dev/null 2>&1; then p3_kitty="$k"; break; fi
@@ -42,7 +42,7 @@ print("tab bar from:", o.tab_bar_min_tabs)
 ' >"$P3/kitty-load.out" 2>&1
   p3_want="$(sed -n 's/^font_family .* features="\([^"]*\)".*/\1/p' "$FONTS" | tr -d '+')"
   expect "kitty's own loader ($("$p3_kitty" --version 2>/dev/null | cut -d" " -f2)) reads the configuration with no bad line, the features on the family" \
-    'has "^bad lines: 0$" "$P3/kitty-load.out" && has "^font_features: 0$" "$P3/kitty-load.out" && has "^family: FiraCode Nerd Font$" "$P3/kitty-load.out" && [ -n "$p3_want" ] && has "^features: $p3_want$" "$P3/kitty-load.out" && has "^scrollback: 5000 8$" "$P3/kitty-load.out" && has "^tab bar from: 999$" "$P3/kitty-load.out"'
+    'has "^bad lines: 0$" "$P3/kitty-load.out" && has "^font_features: 0$" "$P3/kitty-load.out" && has "^family: FiraCode Nerd Font$" "$P3/kitty-load.out" && [ -n "$p3_want" ] && has "^features: $p3_want$" "$P3/kitty-load.out" && has "^scrollback: 5000 8388608$" "$P3/kitty-load.out" && has "^tab bar from: 999$" "$P3/kitty-load.out"'
 fi
 
 # ---- the team launcher ----
