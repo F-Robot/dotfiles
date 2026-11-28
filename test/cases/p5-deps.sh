@@ -1,0 +1,184 @@
+# test/cases/p5-deps.sh: the dependency list, its scripts, install/link's undo and the dots command. Read by
+# test/run.sh, which gives it expect, has, lnk, snapshot, REPO, T, H and BARE. Every check runs in made-up home
+# folders, with fake package managers where one is called: nothing is installed and nothing is fetched.
+
+CASE_EXPECT=46
+
+# ---- an --undo that cannot finish keeps its record, says FAILED, ends non-zero; the next --undo finishes it ----
+H8="$T/home8"; mkdir -p "$H8/.config/kitty"; echo old >"$H8/.config/kitty/kitty.conf"; echo "export MINE=1" >"$H8/.zshrc"
+snapshot "$H8" >"$T/h8.before"
+lnk --home "$H8" >/dev/null 2>&1
+chmod 555 "$H8/.config"                                           # nothing in ~/.config can be removed or put back now
+lnk --home "$H8" --undo >"$T/h8-undo1.out" 2>&1; r81=$?
+chmod 755 "$H8/.config"
+expect "an --undo that cannot finish says FAILED, ends non-zero, and keeps its record as .undoing" '[ "$r81" != 0 ] && has "^FAILED " "$T/h8-undo1.out" && [ "$(ls "$H8"/.local/state/dotfiles/link-*.undoing 2>/dev/null | wc -l | tr -d " ")" = 1 ] && [ -z "$(ls "$H8"/.local/state/dotfiles/link-*.tsv 2>/dev/null)" ] && has "install/link --undo again" "$T/h8-undo1.out"'
+cp "$H8"/.local/state/dotfiles/link-*.undoing "$T/h8.undoing" 2>/dev/null
+lnk --home "$H8" --undo --check >"$T/h8-check.out" 2>&1
+expect "--undo --check names the stopped undo it would finish, and changes nothing" 'has "^the stopped undo of the run .* would be finished" "$T/h8-check.out" && has "^WOULD  put ~/.config/kitty back" "$T/h8-check.out" && cmp -s "$T/h8.undoing" "$H8"/.local/state/dotfiles/link-*.undoing'
+lnk --home "$H8" --undo >"$T/h8-undo2.out" 2>&1; r82=$?
+expect "a second --undo finishes it: the home is back byte for byte and link for link, and no record is left" '[ "$r82" = 0 ] && ! has "^FAILED " "$T/h8-undo2.out" && snapshot "$H8" | cmp -s - "$T/h8.before"'
+
+# ---- --check: a version floor in the check field, and where each tool found comes from ----
+D9="$T/deps9"; mkdir -p "$D9/bin" "$D9/home/.cargo/bin"
+p5_tool() { printf '#!/bin/sh\n[ "$1" = --version ] && echo "%s %s"\n' "$2" "$3" >"$1"; chmod +x "$1"; }
+p5_tool "$D9/bin/p5-new" p5-new 2.4.1; p5_tool "$D9/bin/p5-old" p5-old 1.9.0; p5_tool "$D9/home/.cargo/bin/p5-cargo" p5-cargo 0.5.0
+{ printf 'p5 new\tshell\tp5-new>=2.0.0\tbrew:p5-new\tapt:p5-new\twinget:No.Such\t-\trequired\ta test row\n'
+  printf 'p5 old\tshell\tp5-old>=2.0.0\tbrew:p5-old\tapt:p5-old\twinget:No.Such\t-\trequired\ta test row\n'
+  printf 'p5 cargo\tshell\tp5-cargo\tbrew:p5-cargo\tapt:p5-cargo\twinget:No.Such\t-\trequired\ta test row\n'; } >"$D9/list.tsv"
+p5_deps9() { env -i HOME="$D9/home" PATH="$D9/bin:$D9/home/.cargo/bin:$BARE" DEPS_TEST=1 DEPS_LIST="$D9/list.tsv" "$@" --check; }
+p5_deps9 zsh "$REPO/deps/dependencies-macos.zsh" >"$D9/mac.out" 2>&1; r91=$?
+p5_deps9 /bin/bash "$REPO/deps/dependencies-debian.bash" >"$D9/deb.out" 2>&1; r92=$?
+expect "--check gives a row with a floor its version and passes it when it reaches the floor (both scripts)" 'has "^ok        p5 new  2\.4\.1  " "$D9/mac.out" && has "^ok        p5 new  2\.4\.1  " "$D9/deb.out"'
+expect "a tool older than its floor is OLD, with both versions, and makes --check fail (both scripts)" '[ "$r91" = 1 ] && [ "$r92" = 1 ] && has "^OLD       p5 old  1\.9\.0, 2\.0\.0 or later wanted" "$D9/mac.out" && has "^OLD       p5 old  1\.9\.0, 2\.0\.0 or later wanted" "$D9/deb.out"'
+expect "--check says where a tool comes from, and that the list's way will not update it (both scripts)" 'has "^ok        p5 cargo  \(cargo: not brew:p5-cargo, so brew will not update it\)$" "$D9/mac.out" && has "^ok        p5 cargo  \(cargo: not apt:p5-cargo, so apt will not update it\)$" "$D9/deb.out"'
+expect "the summary counts the tools found where the list does not put them: here both, a hand copy and cargo's (both scripts)" 'has "^SUMMARY \(check\): 2 there \(2 from elsewhere\)" "$D9/mac.out" && has "^SUMMARY \(check\): 2 there \(2 from elsewhere\)" "$D9/deb.out"'
+
+# ---- Debian's specials, with a fake curl and a fake sudo: the driver Microsoft's way, gitleaks and delta from
+# their releases, a checksum that does not match refused. Nothing is fetched and nothing runs as root. ----
+D10="$T/deps10"; FX="$D10/fixtures"; FK="$D10/fake"; mkdir -p "$FX" "$FK" "$D10/home"
+printf '#!/bin/sh\n# a fake curl: serves files from the fixtures by the last part of the address, and writes down each address\nout=""; url=""\nwhile [ $# -gt 0 ]; do case "$1" in -o) out="$2"; shift ;; http*) url="$1" ;; esac; shift; done\necho "$url" >>"%s/curl.log"\nf="%s/${url##*/}"\n[ -f "$f" ] || exit 22\nif [ -n "$out" ]; then cp "$f" "$out"; else cat "$f"; fi\n' "$D10" "$FX" >"$FK/curl"
+printf '#!/bin/sh\n# a fake sudo: writes down what it was asked to run, runs nothing\necho "sudo $*" >>"%s/sudo.log"\n' "$D10" >"$FK/sudo"
+chmod +x "$FK/curl" "$FK/sudo"
+printf 'ID=debian\nVERSION_ID="13"\n' >"$D10/os-release"; echo yes >"$D10/answer"; : >"$FX/packages-microsoft-prod.deb"
+mkdir -p "$D10/pack/delta-0.22.0-x86_64-unknown-linux-gnu"
+printf '#!/bin/sh\necho "gitleaks version 8.30.1"\n' >"$D10/pack/gitleaks"; printf '#!/bin/sh\necho "delta 0.22.0"\n' >"$D10/pack/delta-0.22.0-x86_64-unknown-linux-gnu/delta"
+chmod +x "$D10/pack/gitleaks" "$D10/pack/delta-0.22.0-x86_64-unknown-linux-gnu/delta"
+(cd "$D10/pack" && tar -czf "$FX/gitleaks_8.30.1_linux_x64.tar.gz" gitleaks && tar -czf "$FX/delta-0.22.0-x86_64-unknown-linux-gnu.tar.gz" delta-0.22.0-x86_64-unknown-linux-gnu)
+printf '%s  gitleaks_8.30.1_linux_x64.tar.gz\n' "$(shasum -a 256 "$FX/gitleaks_8.30.1_linux_x64.tar.gz" | cut -d' ' -f1)" >"$FX/gitleaks_8.30.1_checksums.txt"
+{ printf 'sql server driver\twork\todbc:ODBC Driver 18\tspecial:msodbcsql\tspecial:msodbcsql\twinget:Microsoft.msodbcsql.18\t-\trequired\ta test row\n'
+  printf 'gitleaks\twork\tgitleaks>=8.25.0\tbrew:gitleaks\tspecial:gitleaks\twinget:Gitleaks.Gitleaks\tv8.30.1\trequired\ta test row\n'
+  printf 'git-delta\tshell\tdelta\tbrew:git-delta\tspecial:delta\twinget:dandavison.delta\t0.22.0\trequired\ta test row\n'; } >"$D10/list.tsv"
+p5_deb10() { env -i HOME="$D10/home" PATH="$FK:$BARE" DEPS_TEST=1 DEPS_ARCH=x86_64 DEPS_LIST="$D10/list.tsv" DEPS_OS_RELEASE="$D10/os-release" DEPS_TTY="$D10/answer" /bin/bash "$REPO/deps/dependencies-debian.bash"; }
+p5_deb10 >"$D10/run1.out" 2>&1
+expect "Debian's driver comes from Microsoft's own package for the release, with the library its page names, the old list removed" 'has "^https://packages.microsoft.com/config/debian/13/packages-microsoft-prod.deb$" "$D10/curl.log" && ! has "microsoft.asc" "$D10/curl.log" && has "^sudo rm -f /etc/apt/sources.list.d/mssql-release.list$" "$D10/sudo.log" && has "^sudo dpkg -i " "$D10/sudo.log" && has "^sudo ACCEPT_EULA=Y apt-get install -y msodbcsql18 libgssapi-krb5-2$" "$D10/sudo.log"'
+expect "Debian's gitleaks comes from its release at the row's version, checked against the project's own checksums" 'has "^https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz$" "$D10/curl.log" && has "gitleaks_8.30.1_checksums.txt$" "$D10/curl.log" && [ -x "$D10/home/.local/bin/gitleaks" ] && has "installed: gitleaks" "$D10/run1.out"'
+expect "Debian's delta comes from its release at the row's version (Debian 12 has no git-delta package)" 'has "^https://github.com/dandavison/delta/releases/download/0.22.0/delta-0.22.0-x86_64-unknown-linux-gnu.tar.gz$" "$D10/curl.log" && [ -x "$D10/home/.local/bin/delta" ] && has "installed: git-delta" "$D10/run1.out"'
+rm -f "$D10/home/.local/bin/gitleaks"; printf '%s  gitleaks_8.30.1_linux_x64.tar.gz\n' 0000000000000000000000000000000000000000000000000000000000000000 >"$FX/gitleaks_8.30.1_checksums.txt"
+p5_deb10 >"$D10/run2.out" 2>&1
+expect "a download whose sha256 is not the one its project publishes is refused, and nothing is installed" 'has "is not the one its project publishes" "$D10/run2.out" && has "NOT installed: gitleaks" "$D10/run2.out" && [ ! -e "$D10/home/.local/bin/gitleaks" ]'
+
+# ---- uv from its own installer at the row's version, and the Python tools through it (pre-commit, pynvim) ----
+D11="$T/deps11"; mkdir -p "$D11/fake" "$D11/fixtures" "$D11/home"
+printf '#!/bin/sh\nout=""; url=""\nwhile [ $# -gt 0 ]; do case "$1" in -o) out="$2"; shift ;; http*) url="$1" ;; esac; shift; done\necho "$url" >>"%s/curl.log"\nf="%s/${url##*/}"\n[ -f "$f" ] || exit 22\nif [ -n "$out" ]; then cp "$f" "$out"; else cat "$f"; fi\n' "$D11" "$D11/fixtures" >"$D11/fake/curl"
+printf '#!/bin/sh\n# uv'"'"'s installer, made up: puts a uv in ~/.local/bin that writes down each call and makes the tool it installs\nmkdir -p "$HOME/.local/bin"\nprintf '"'"'#!/bin/sh\\necho "uv $*" >>"%s/uv.log"\\n[ "$1 $2" = "tool install" ] && printf "#!/bin/sh\\\\n" >"$HOME/.local/bin/$3" && chmod +x "$HOME/.local/bin/$3"\\n'"'"' >"$HOME/.local/bin/uv"\nchmod +x "$HOME/.local/bin/uv"\n' "$D11" >"$D11/fixtures/install.sh"
+chmod +x "$D11/fake/curl"
+{ printf 'uv\twork\tuv\tspecial:uv\tspecial:uv\twinget:astral-sh.uv\t0.13.10\trequired\ta test row\n'
+  printf 'pre-commit\twork\tpre-commit\tspecial:uv_tool:pre-commit\tspecial:uv_tool:pre-commit\tspecial:uv_tool:pre-commit\t-\trequired\ta test row\n'; } >"$D11/list.tsv"
+p5_env11() { env -i HOME="$D11/home" PATH="$D11/fake:$D11/home/.local/bin:$BARE" DEPS_TEST=1 DEPS_NO_BREW=1 DEPS_LIST="$D11/list.tsv" "$@"; }
+p5_env11 zsh "$REPO/deps/dependencies-macos.zsh" >"$D11/mac.out" 2>&1
+expect "macOS: uv comes from its own installer at the row's version, and pre-commit through uv tool install" 'has "^https://astral.sh/uv/0.13.10/install.sh$" "$D11/curl.log" && has "^uv tool install pre-commit$" "$D11/uv.log" && has "installed: uv" "$D11/mac.out" && has "installed: pre-commit" "$D11/mac.out"'
+rm -rf "$D11/home"; mkdir -p "$D11/home"; : >"$D11/curl.log"; : >"$D11/uv.log"
+p5_env11 /bin/bash "$REPO/deps/dependencies-debian.bash" >"$D11/deb.out" 2>&1
+expect "Debian: the same: uv from its own installer at the row's version, then pre-commit through it" 'has "^https://astral.sh/uv/0.13.10/install.sh$" "$D11/curl.log" && has "^uv tool install pre-commit$" "$D11/uv.log" && has "installed: pre-commit" "$D11/deb.out"'
+expect "the list holds pre-commit as a required row through uv, and the editor's python provider through uv on macOS" 'has "^pre-commit	work	pre-commit	special:uv_tool:pre-commit	special:uv_tool:pre-commit	special:uv_tool:pre-commit	-	required	" "$REPO/deps/list.tsv" && has "^python provider	editor	[^	]*	special:uv_tool:pynvim	" "$REPO/deps/list.tsv" && ! has "^special_pynvim\(\)" "$REPO/deps/dependencies-macos.zsh"'
+
+# ---- the new links, in a copy of the repository that holds what they point at: the small tools' folders, readline's
+# file, the dots command; and PowerShell's profile on macOS and Linux, a two-line stub like the shells' start files ----
+C12="$T/copy-links"; H12="$T/home12"; mkdir -p "$H12"; cp -R "$REPO" "$C12"
+mkdir -p "$C12/config/bat" "$C12/config/fd" "$C12/config/ripgrep" "$C12/config/lsd" "$C12/config/readline" "$C12/shell/powershell"
+: >"$C12/config/readline/inputrc"; : >"$C12/shell/powershell/profile.ps1"; [ -e "$C12/bin/dots" ] || : >"$C12/bin/dots"
+snapshot "$H12" >"$T/h12.before"
+bash "$C12/install/link" --no-plugins --home "$H12" >"$T/h12.out" 2>&1
+expect "the small tools' folders, readline's file and the dots command are links into the repository" '[ "$(readlink "$H12/.config/bat")" = "$C12/config/bat" ] && [ "$(readlink "$H12/.config/fd")" = "$C12/config/fd" ] && [ "$(readlink "$H12/.config/ripgrep")" = "$C12/config/ripgrep" ] && [ "$(readlink "$H12/.config/lsd")" = "$C12/config/lsd" ] && [ "$(readlink "$H12/.inputrc")" = "$C12/config/readline/inputrc" ] && [ "$(readlink "$H12/.local/bin/dots")" = "$C12/bin/dots" ]'
+P12="$H12/.config/powershell/Microsoft.PowerShell_profile.ps1"
+expect "PowerShell's profile is a two-line stub that dot-sources the repository's profile, in a folder made for it" '[ -f "$P12" ] && [ ! -L "$P12" ] && [ "$(wc -l <"$P12" | tr -d " ")" = 2 ] && [ "$(sed -n 2p "$P12")" = ". \"$C12/shell/powershell/profile.ps1\"" ]'
+bash "$C12/install/link" --no-plugins --home "$H12" --undo >"$T/h12-undo.out" 2>&1
+expect "their --undo leaves the home as it was, the profile's folder too" 'snapshot "$H12" | cmp -s - "$T/h12.before"'
+
+# ---- dots: update, doctor, edit, reload. Fake package managers write down each call; nothing is installed. ----
+D13="$T/dots13"; FK13="$D13/fake"; mkdir -p "$FK13" "$D13/home/.local/bin" "$D13/home/.config/uv"
+for c in brew uv npm nvim bun git; do
+  printf '#!/bin/sh\necho "%s $*${HOMEBREW_ACCEPT_EULA:+ (with HOMEBREW_ACCEPT_EULA)}" >>"%s/calls.log"\n' "$c" "$D13" >"$FK13/$c"; chmod +x "$FK13/$c"
+done
+printf '#!/bin/sh\necho "cargo $*" >>"%s/calls.log"\necho "error: rustup could not choose a version of cargo to run" >&2\nexit 1\n' "$D13" >"$FK13/cargo"; chmod +x "$FK13/cargo"
+printf '#!/bin/sh\necho "npm $*" >>"%s/calls.log"\nexit 1\n' "$D13" >"$D13/npm-fails"; chmod +x "$D13/npm-fails"
+cp "$FK13/uv" "$D13/home/.local/bin/uv"; : >"$D13/home/.config/uv/uv-receipt.json"       # uv's installer's copy, with its receipt
+p5_dots() { env -i HOME="$D13/home" PATH="$FK13:$D13/home/.local/bin:$BARE" DOTS_OS=macos /bin/bash "$REPO/bin/dots" "$@"; }
+p5_dots update --dry-run >"$D13/dry.out" 2>&1; rd=$?
+expect "dots update --dry-run says each step's command and runs none" '[ "$rd" = 0 ] && [ ! -s "$D13/calls.log" ] && has "brew update" "$D13/dry.out" && has "uv tool upgrade --all" "$D13/dry.out" && has "npm update -g" "$D13/dry.out"'
+p5_dots update >"$D13/update.out" 2>&1; ru=$?
+expect "dots update updates through each manager there: Homebrew, uv and its tools, npm's global packages, the editor's plugins" 'has "^brew update$" "$D13/calls.log" && has "^brew upgrade$" "$D13/calls.log" && has "^uv self update$" "$D13/calls.log" && has "^uv tool upgrade --all$" "$D13/calls.log" && has "^npm update -g$" "$D13/calls.log" && has "^nvim --headless \+Lazy! sync \+qa$" "$D13/calls.log" && has "lazy-lock.json" "$D13/update.out"'
+expect "dots update never accepts a licence for the person, never removes, and says what cargo cannot do instead of failing on it" '! has "HOMEBREW_ACCEPT_EULA" "$D13/calls.log" && ! has "uninstall|remove| rm " "$D13/calls.log" && ! has "^cargo install" "$D13/calls.log" && has "cargo" "$D13/update.out" && has "brew install lsd bat fd ripgrep" "$D13/update.out" && [ "$ru" = 0 ]'
+cp "$D13/npm-fails" "$FK13/npm"; : >"$D13/calls.log"
+p5_dots update >"$D13/update2.out" 2>&1; ru2=$?
+expect "a step that fails is said, the next steps still run, and dots ends with the number of steps that failed" '[ "$ru2" = 1 ] && has "^FAILED +npm" "$D13/update2.out" && has "^nvim --headless" "$D13/calls.log" && has "1 step\(s\) failed" "$D13/update2.out"'
+p5_dots nonsense >"$D13/bad.out" 2>&1; rb=$?; p5_dots >"$D13/usage.out" 2>&1
+expect "dots with no command prints its usage; an unknown one is refused" '[ "$rb" = 2 ] && has "^usage: dots .*update.*doctor.*edit.*reload" "$D13/usage.out" && has "unknown command: nonsense" "$D13/bad.out"'
+
+# ---- install/macos-defaults: says what it would set; it sets nothing without --apply, a terminal and a typed yes ----
+D14="$T/defaults14"; mkdir -p "$D14/fake" "$D14/home"
+printf '#!/bin/sh\necho "defaults $*" >>"%s/calls.log"\n[ "$1" = read ] && exit 1\nexit 0\n' "$D14" >"$D14/fake/defaults"; chmod +x "$D14/fake/defaults"
+p5_def() { env -i HOME="$D14/home" PATH="$D14/fake:$BARE" /bin/bash "$REPO/install/macos-defaults" "$@" </dev/null; }
+p5_def >"$D14/check.out" 2>&1; r141=$?
+expect "install/macos-defaults alone says each setting it would make and changes nothing" '[ "$r141" = 0 ] && [ "$(grep -c "^WOULD " "$D14/check.out")" -ge 4 ] && ! has "^defaults write" "$D14/calls.log" && has "Nothing was changed" "$D14/check.out"'
+p5_def --apply >"$D14/apply.out" 2>&1; r142=$?
+expect "install/macos-defaults --apply without a terminal refuses and writes nothing" '[ "$r142" = 1 ] && ! has "^defaults write" "$D14/calls.log" && has "needs a terminal" "$D14/apply.out"'
+
+# ---- the one list and its scripts (these checks came from test/run.sh's section 6 when the list grew to nine
+# fields: name group check macos debian windows pin need why) ----
+L="$REPO/deps/list.tsv"
+expect "every row of the list has nine fields, a known group and a known need" '[ -z "$(awk -F"\t" "!/^#/ && NF>0 && (NF!=9 || \$2 !~ /^(core|shell|editor|apps|work)\$/ || \$8 !~ /^(required|optional)\$/)" "$L")" ] && [ "$(awk -F"\t" "!/^#/ && NF==9" "$L" | wc -l | tr -d " ")" -ge 40 ]'
+expect "every way the list names is one the scripts know (macOS, Debian, Windows)" '[ -z "$(awk -F"\t" "!/^#/ && NF==9 && \$4 !~ /^(brew:|cask:|npm:|special:|psmodule:|system\$|-\$)/" "$L")" ] && [ -z "$(awk -F"\t" "!/^#/ && NF==9 && \$5 !~ /^(apt:|npm:|special:|psmodule:|-\$)/" "$L")" ] && [ -z "$(awk -F"\t" "!/^#/ && NF==9 && \$6 !~ /^(winget:|scoop:|npm:|special:|psmodule:|system\$|-\$)/" "$L")" ]'
+miss9=""
+for s in $(awk -F'\t' '!/^#/ && NF==9 && $4 ~ /^special:/{split($4,a,":"); print a[2]}' "$L" | sort -u); do grep -q "^special_$s() " "$REPO/deps/dependencies-macos.zsh" || miss9="$miss9 macos:$s"; done
+for s in $(awk -F'\t' '!/^#/ && NF==9 && $5 ~ /^special:/{split($5,a,":"); print a[2]}' "$L" | sort -u); do grep -q "^special_$s() " "$REPO/deps/dependencies-debian.bash" || miss9="$miss9 debian:$s"; done
+expect "each POSIX script has a function for every special the list gives it" '[ -z "$miss9" ]'
+expect "no special function is left in a POSIX script that the list no longer names" '[ -z "$(for s in $(sed -n "s/^special_\([a-z_]*\)() .*/\1/p" "$REPO/deps/dependencies-macos.zsh"); do awk -F"\t" -v s="special:$s" "index(\$4, s)==1{f=1} END{exit f?0:1}" "$L" || echo "macos:$s"; done; for s in $(sed -n "s/^special_\([a-z_]*\)() .*/\1/p" "$REPO/deps/dependencies-debian.bash"); do awk -F"\t" -v s="special:$s" "index(\$5, s)==1{f=1} END{exit f?0:1}" "$L" || echo "debian:$s"; done)" ]'
+expect "the editor's rows hold both optional providers of its health check (node and python)" 'has "^node provider	editor	" "$L" && has "^python provider	editor	.*py:pynvim.*	optional	" "$L"'
+expect "every special that downloads or pipes into a shell names its version in the pin field, and every pin is a version" '[ -z "$(awk -F"\t" "!/^#/ && NF==9 && (\$4 ~ /^special:(nvm|node|uv|claude)\$/ || \$5 ~ /^special:(starship|fzf|lazygit|nvm|node|uv|bun|kitty|neovim|nerd_font|gitleaks|delta|tree_sitter|stylua|zoxide|atuin|yq|claude)\$/) && \$7 !~ /^(bun-)?v?[0-9]+\.[0-9]+(\.[0-9]+)?\$/" "$L")" ] && [ -z "$(awk -F"\t" "!/^#/ && NF==9 && \$7 != \"-\" && \$7 !~ /^(bun-)?v?[0-9]+\.[0-9]+(\.[0-9]+)?\$/" "$L")" ]'
+expect "node is pinned to 26, the active long-term line, and its check names the same version as its pin" 'awk -F"\t" "\$1==\"node\" {exit !(\$7 ~ /^v26\./ && index(\$3, \$7 \"/bin/node\") > 0)}" "$L"'
+DEPS_TEST=1 zsh "$REPO/deps/dependencies-macos.zsh" --check >"$T/p5-deps-mac.out" 2>&1; p5_rc_mac=$?
+DEPS_TEST=1 /bin/bash "$REPO/deps/dependencies-debian.bash" --check >"$T/p5-deps-deb.out" 2>&1; p5_rc_deb=$?
+expect "both POSIX scripts report with --check and install nothing" '[ "$p5_rc_mac" -le 1 ] && [ "$p5_rc_deb" -le 1 ] && has "^SUMMARY \(check\): .* Nothing was installed" "$T/p5-deps-mac.out" && has "^SUMMARY \(check\): .* Nothing was installed" "$T/p5-deps-deb.out" && ! has "^BAD ROW" "$T/p5-deps-mac.out" && ! has "^BAD ROW" "$T/p5-deps-deb.out"'
+{ printf 'made-up tool\tshell\tno-such-command-xyz\tbrew:no-such\tapt:no-such\twinget:No.Such\t-\trequired\ta test row\n'
+  printf 'made-up extra\teditor\tno-such-command-xyz\tbrew:no-such\tapt:no-such\twinget:No.Such\t-\toptional\ta test row\n'
+  printf 'made-up module\tshell\tpy:sys\tbrew:no-such\tapt:no-such\twinget:No.Such\t-\trequired\ta test row\n'
+  printf 'made-up lost module\tshell\tpy:no_such_module_xyz\tbrew:no-such\tapt:no-such\twinget:No.Such\t-\toptional\ta test row\n'; } >"$T/p5-list-test.tsv"
+DEPS_TEST=1 DEPS_LIST="$T/p5-list-test.tsv" zsh "$REPO/deps/dependencies-macos.zsh" --check >"$T/p5-miss-mac.out" 2>&1; p5_m1=$?
+DEPS_TEST=1 DEPS_LIST="$T/p5-list-test.tsv" /bin/bash "$REPO/deps/dependencies-debian.bash" --check >"$T/p5-miss-deb.out" 2>&1; p5_m2=$?
+expect "a missing required row is named by both and makes --check fail; an optional one does not count" '[ "$p5_m1" = 1 ] && [ "$p5_m2" = 1 ] && has "^MISSING   made-up tool  \(brew:no-such\)" "$T/p5-miss-mac.out" && has "^MISSING   made-up tool  \(apt:no-such\)" "$T/p5-miss-deb.out" && has "1 missing, 2 optional" "$T/p5-miss-mac.out" && has "1 missing, 2 optional" "$T/p5-miss-deb.out"'
+expect "a python module is looked for by importing it, in both POSIX scripts" 'has "^ok        made-up module$" "$T/p5-miss-mac.out" && has "^ok        made-up module$" "$T/p5-miss-deb.out" && has "^optional  made-up lost module" "$T/p5-miss-mac.out" && has "^optional  made-up lost module" "$T/p5-miss-deb.out"'
+DEPS_TEST=1 DEPS_LIST="$T/p5-list-test.tsv" zsh "$REPO/deps/dependencies-macos.zsh" --check --only editor >"$T/p5-only.out" 2>&1; p5_m3=$?
+expect "--only keeps to the groups named" '[ "$p5_m3" = 0 ] && ! has "made-up tool" "$T/p5-only.out" && has "optional  made-up extra" "$T/p5-only.out"'
+
+# ---- Windows: deps/dependencies-windows.ps1 and bin/dots.ps1, read as text (pwsh parses them where it is
+# installed; this machine's tests never fetch a PowerShell) ----
+W="$REPO/deps/dependencies-windows.ps1"; WD="$REPO/bin/dots.ps1"
+expect "the Windows script takes the same flags as its twins (-Check, -WithOptional, -Only) and reads the list's windows and pin fields" '[ -f "$W" ] && has "\[switch\]\\\$Check" "$W" && has "\[switch\]\\\$WithOptional" "$W" && has "\[string\]\\\$Only" "$W" && has "windows = \\\$f\[5\]" "$W" && has "pin = \\\$f\[6\]" "$W"'
+missw=""
+for s in $(awk -F'\t' '!/^#/ && NF==9 && $6 ~ /^special:/{split($6,a,":"); print a[2]}' "$REPO/deps/list.tsv" | sort -u); do grep -q "^function special_$s " "$W" 2>/dev/null || missw="$missw $s"; done
+expect "the Windows script has a function for every special the list gives Windows, and none the list no longer names" '[ -f "$W" ] && [ -z "$missw" ] && [ -z "$(for s in $(sed -n "s/^function special_\([a-z_]*\) .*/\1/p" "$W"); do awk -F"\t" -v s="special:$s" "index(\$6, s)==1{f=1} END{exit f?0:1}" "$REPO/deps/list.tsv" || echo "$s"; done)" ]'
+expect "neither Windows script accepts a licence or an agreement for the person" '[ -f "$W" ] && [ -f "$WD" ] && ! grep -q -i -E "accept-package-agreements|accept-source-agreements|ACCEPT_EULA|AcceptLicense" "$W" "$WD"'
+expect "every installer the Windows script fetches and runs is at the row's pin" '[ -f "$W" ] && [ -z "$(grep -n -i -E "Invoke-RestMethod|\birm\b|Invoke-Expression|\biex\b" "$W" | grep -v "^[0-9]*: *#" | grep -v "\\\$Pin")" ]'
+expect "dots.ps1 has update, doctor, edit and reload, and updates winget's packages only by the list's ids" '[ -f "$WD" ] && has "update" "$WD" && has "doctor" "$WD" && has "edit" "$WD" && has "reload" "$WD" && has "winget upgrade --id" "$WD" && ! has "winget upgrade --all" "$WD"'
+if command -v pwsh >/dev/null 2>&1; then
+  p5_ps_parse() { pwsh -NoProfile -Command "\$e = \$null; [void][System.Management.Automation.Language.Parser]::ParseFile('$1', [ref]\$null, [ref]\$e); if (\$e) { \$e | ForEach-Object { \$_.Message }; exit 1 }" >/dev/null 2>&1; }
+  expect "both Windows scripts parse in pwsh" '[ -f "$W" ] && [ -f "$WD" ] && p5_ps_parse "$W" && p5_ps_parse "$WD"'
+else
+  expect "both Windows scripts parse in pwsh (SKIPPED: no pwsh on this machine; only their text is checked)" '[ -f "$W" ] && [ -f "$WD" ]'
+fi
+
+# ---- dots reads node's pin from the list's pin field ----
+mkdir -p "$D13/home/.nvm"; printf 'nvm() { echo "nvm $*" >>"%s/calls.log"; }\n' "$D13" >"$D13/home/.nvm/nvm.sh"
+p5_dots update --dry-run >"$D13/dry-node.out" 2>&1
+expect "dots update installs the node the list pins when it is not there (a dry run says nvm install with the pin)" 'has "nvm install $(awk -F"\t" "\$1==\"node\"{print \$7}" "$REPO/deps/list.tsv")" "$D13/dry-node.out"'
+
+# ---- two node lines: 26 the default, the newest 24 beside it for a folder whose .nvmrc names 24 ----
+expect "the list pins a second node, the 24 line, installed beside the default and never made it; its check names its pin" 'awk -F"\t" "\$1==\"node 24\" {f=1; exit !(\$7 ~ /^v24\./ && \$4 == \"special:node:beside\" && \$5 == \"special:node:beside\" && index(\$3, \$7 \"/bin/node\") > 0)} END{exit !f}" "$REPO/deps/list.tsv"'
+D15="$T/node15"; mkdir -p "$D15/home/.nvm"
+printf 'nvm() { echo "nvm $*" >>"%s/nvm.log"; [ "$1" = install ] && mkdir -p "$NVM_DIR/versions/node/$2/bin" && : >"$NVM_DIR/versions/node/$2/bin/node"; return 0; }\n' "$D15" >"$D15/home/.nvm/nvm.sh"
+{ printf 'node\tshell\tpath:.nvm/versions/node/v26.13.1/bin/node\tspecial:node\tspecial:node\t-\tv26.13.1\trequired\ta test row\n'
+  printf 'node 24\tshell\tpath:.nvm/versions/node/v24.22.3/bin/node\tspecial:node:beside\tspecial:node:beside\t-\tv24.22.3\trequired\ta test row\n'; } >"$D15/list.tsv"
+p5_env15() { env -i HOME="$D15/home" PATH="$BARE" DEPS_TEST=1 DEPS_NO_BREW=1 DEPS_LIST="$D15/list.tsv" "$@"; }
+p5_env15 zsh "$REPO/deps/dependencies-macos.zsh" >"$D15/mac.out" 2>&1; cp "$D15/nvm.log" "$D15/nvm-mac.log" 2>/dev/null
+rm -rf "$D15/home/.nvm/versions"; : >"$D15/nvm.log"
+p5_env15 /bin/bash "$REPO/deps/dependencies-debian.bash" >"$D15/deb.out" 2>&1
+expect "both POSIX scripts make the 26 the default and put the 24 beside it, never its default" 'has "^nvm install v26.13.1$" "$D15/nvm-mac.log" && has "^nvm alias default v26.13.1$" "$D15/nvm-mac.log" && has "^nvm install v24.22.3$" "$D15/nvm-mac.log" && ! has "alias default v24" "$D15/nvm-mac.log" && has "^nvm install v24.22.3$" "$D15/nvm.log" && ! has "alias default v24" "$D15/nvm.log" && has "installed: node 24" "$D15/deb.out"'
+cp "$D15/home/.nvm/nvm.sh" "$D13/home/.nvm/nvm.sh"; sed -i '' "s#$D15/nvm.log#$D13/calls.log#" "$D13/home/.nvm/nvm.sh"
+p5_dots update --dry-run >"$D13/dry-two.out" 2>&1
+expect "dots update installs each pinned node that is not there, the default and the one beside it" 'has "nvm install v26.13.1" "$D13/dry-two.out" && has "nvm install v24.22.3" "$D13/dry-two.out" && ! has "alias default v24" "$D13/dry-two.out"'
+mkdir -p "$D13/proj/sub" "$D13/home/.nvm/versions/node/v26.13.1/bin"; echo 24 >"$D13/proj/.nvmrc"
+(cd "$D13/proj/sub" && p5_dots doctor >"$D13/doctor-nvmrc.out" 2>&1)
+mkdir -p "$D13/home/.nvm/versions/node/v24.22.3/bin"
+(cd "$D13/proj/sub" && p5_dots doctor >"$D13/doctor-nvmrc2.out" 2>&1)
+expect "dots doctor says when the .nvmrc of this folder or one above names a node that is not installed, and when it is" 'has "^MISSING .*\.nvmrc.* names node 24, not installed: nvm install 24" "$D13/doctor-nvmrc.out" && has "^ok     .*\.nvmrc names node 24: v24.22.3 is installed" "$D13/doctor-nvmrc2.out"'

@@ -1,6 +1,6 @@
 #!/bin/zsh
-# deps/dependencies-macos.zsh: installs what deps/list.tsv names, on macOS, with Homebrew. Its twin for Debian
-# and Ubuntu is dependencies-debian.bash: the same list, the same flags.
+# deps/dependencies-macos.zsh: installs what deps/list.tsv names, on macOS, with Homebrew. Its twins are
+# dependencies-debian.bash (Debian and Ubuntu) and dependencies-windows.ps1: the same list, the same flags.
 #
 #   dependencies-macos.zsh --check                  reports what is there and what is missing; installs nothing
 #   dependencies-macos.zsh                          installs every REQUIRED row that is missing
@@ -29,9 +29,10 @@ done
 have() { command -v "$1" >/dev/null 2>&1 }
 say() { print -r -- "$@" }
 
-# Homebrew and node on the PATH of THIS script, wherever this Mac has them.
+# Homebrew and node on the PATH of THIS script, wherever this Mac has them (DEPS_NO_BREW: a test leaves it out).
 load_brew() {
   local b
+  [[ -n ${DEPS_NO_BREW:-} ]] && return 1
   for b in /opt/homebrew/bin/brew /usr/local/bin/brew; do
     if [[ -x $b ]]; then eval "$($b shellenv zsh)"; return 0; fi
   done
@@ -42,9 +43,26 @@ load_node() {
   if [[ -s "$NVM_DIR/nvm.sh" ]]; then source "$NVM_DIR/nvm.sh" >/dev/null 2>&1; fi
 }
 
-# present <the check field>: true if any one of its parts is there.
+# at_least <have> <want>: true if version <have> is <want> or newer, compared number by number (x.y.z).
+at_least() {
+  local h="$1.0.0" w="$2.0.0" i a b
+  for i in 1 2 3; do
+    a="${h%%.*}"; b="${w%%.*}"; h="${h#*.}"; w="${w#*.}"
+    [ "${a:-0}" -gt "${b:-0}" ] && return 0
+    [ "${a:-0}" -lt "${b:-0}" ] && return 1
+  done
+  return 0
+}
+# version_of <command>: the first x.y or x.y.z its --version prints (given 5 seconds, its input closed).
+version_of() { perl -e 'alarm 5; exec @ARGV' -- "$1" --version </dev/null 2>/dev/null | grep -o -E '[0-9]+\.[0-9]+(\.[0-9]+)?' | sed -n '1p' }
+
+# present <the check field>: true if any one of its parts is there. A part <command>>=<version> is there only at
+# that version or later. It leaves FOUND (the command found, if a command was), VER (its version, if the part
+# had a floor) and OLD (what an older copy has, when that is all there is).
+FOUND=""; VER=""; OLD=""
 present() {
-  local c p
+  local c p cmd want got
+  FOUND=""; VER=""; OLD=""
   for c in ${(s:|:)1}; do
     case $c in
       path:/*) [[ -e ${c#path:} ]] && return 0 ;;
@@ -53,10 +71,50 @@ present() {
                [[ -n "$(print -l "$HOME"/Library/Fonts/*${p}*(N) /Library/Fonts/*${p}*(N))" ]] && return 0 ;;
       odbc:*)  have odbcinst && odbcinst -q -d 2>/dev/null | grep -q -- "${c#odbc:}" && return 0 ;;
       py:*)    usable python3 && python3 -c "import ${c#py:}" >/dev/null 2>&1 && return 0 ;;
-      *)       usable $c && return 0 ;;
+      psmodule:*) p=${c#psmodule:}; want=0.0; [[ $p == *@* ]] && want=${p#*@}
+               have pwsh && pwsh -NoProfile -Command "if (Get-Module -ListAvailable -Name '${p%%@*}' | Where-Object { \$_.Version -ge [version]'$want' }) { exit 0 } else { exit 1 }" >/dev/null 2>&1 && return 0 ;;
+      *'>='*)  cmd=${c%%>=*}; want=${c#*>=}
+               if usable $cmd; then
+                 got=$(version_of $cmd)
+                 if [[ -n $got ]] && at_least $got $want; then FOUND=$cmd; VER=$got; return 0; fi
+                 OLD="${got:-an unknown version}, $want or later wanted"
+               fi ;;
+      *)       usable $c && { FOUND=$c; return 0 } ;;
     esac
   done
   return 1
+}
+# source_of <command>: who put the file it runs there (zsh's :A resolves the links; no process is started).
+source_of() {
+  local p=${$(command -v $1 2>/dev/null):A}
+  case $p in
+    ${HOMEBREW_PREFIX:-/opt/homebrew}/*|/usr/local/Cellar/*) print brew ;;
+    $HOME/.cargo/*|$HOME/.local/share/cargo/*) print cargo ;;
+    $HOME/.nvm/*) print nvm ;;
+    $HOME/.local/share/uv/*) print uv ;;
+    $HOME/.fzf/*) print git ;;
+    $HOME/.bun/*) print bun ;;
+    $HOME/.local/share/claude/*) print claude ;;
+    $HOME/.local/bin/uv|$HOME/.local/bin/uvx) if [[ -e $HOME/.config/uv/uv-receipt.json ]]; then print "uv's installer"; else print by-hand; fi ;;
+    /usr/bin/*|/bin/*|/usr/sbin/*|/sbin/*|/System/*|/Library/Apple/*) print macos ;;
+    /Applications/*) print app ;;
+    *) print by-hand ;;
+  esac
+}
+# found_line <the macos field>: sets LINE, what follows the name on an ok line: the version, where it comes from,
+# and a word when the list's way would not update that copy (a brew: or cask: row found anywhere but Homebrew).
+ELSEWHERE=0; LINE=""
+found_line() {
+  local how=$1 src
+  LINE=""; [[ -n $VER ]] && LINE="  $VER"
+  [[ -n $FOUND ]] || return 0
+  src=$(source_of $FOUND)
+  if [[ $src == app && $how == cask:* && -d ${HOMEBREW_PREFIX:-/opt/homebrew}/Caskroom/${how#cask:} ]]; then src=brew; fi
+  if [[ $how == (brew|cask):* && $src != brew ]]; then
+    ELSEWHERE=$((ELSEWHERE+1)); LINE="$LINE  ($src: not $how, so brew will not update it)"
+  else
+    LINE="$LINE  ($src)"
+  fi
 }
 # usable <command>: it exists and can run. /usr/bin/cc, git, make and python3 are there on every Mac, but only as
 # doors to Apple's command line tools: without those tools they do nothing but ask to install them.
@@ -73,27 +131,45 @@ special_xcode_tools() {
   xcode-select --install || true
   return 1
 }
-special_nvm() {
+special_nvm() {   # the pin: nvm's installer, at that tag
   # PROFILE=/dev/null: nvm's installer must not write into the home's start files; shell/shared/tools.sh loads nvm.
-  curl -fsSL https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.3/install.sh | PROFILE=/dev/null bash
+  curl -fsSL "https://raw.githubusercontent.com/nvm-sh/nvm/${PIN:?the row names no pin}/install.sh" | PROFILE=/dev/null bash
 }
-special_node() {
+special_node() {   # the pin: the node version. Made nvm's default, or, with "beside", installed beside the default.
   load_node
   have nvm || { say "    nvm is not loaded: the row above must succeed first"; return 1 }
-  nvm install "$1" && nvm alias default "$1"
+  nvm install "${PIN:?the row names no pin}" || return 1
+  if [[ ${1:-} != beside ]]; then nvm alias default "$PIN"; fi
 }
 special_msodbcsql() {
   say "    Microsoft's ODBC driver: Homebrew shows Microsoft's licence and asks YOU to accept it."
   brew tap microsoft/mssql-release https://github.com/Microsoft/homebrew-mssql-release && brew install msodbcsql18
 }
-special_claude() {
-  curl -fsSL https://claude.ai/install.sh | bash
+special_claude() {   # the pin: the version its installer installs (it checks its own download; then it updates itself)
+  curl -fsSL https://claude.ai/install.sh | bash -s "${PIN:?the row names no pin}"
 }
-special_pynvim() {
-  # Homebrew has no formula for it and its python refuses a plain pip install: uv keeps it in its own environment
-  # and puts pynvim-python on the PATH, which is what the editor looks for.
+special_uv() {   # the pin: uv's version
+  # uv's own installer, the same on both POSIX systems, so `uv self update` updates it. The per-version installer
+  # carries that version's checksums. UV_NO_MODIFY_PATH: shell/shared/path.sh already puts ~/.local/bin on the PATH.
+  curl -LsSf "https://astral.sh/uv/${PIN:?the row names no pin}/install.sh" | env UV_NO_MODIFY_PATH=1 sh
+}
+special_uv_tool() {   # $1: the Python tool
+  # A Python tool in its own environment, its command in ~/.local/bin, where it stays: Homebrew's python refuses a
+  # plain pip install, and a tool run through uvx (a commit hook's pre-commit, for one) breaks when uv's cache is
+  # cleaned. For pynvim, pynvim-python is what the editor looks for.
   have uv || { say "    uv is not there yet: its row must succeed first"; return 1 }
-  uv tool install pynvim
+  uv tool install "$1"
+}
+
+# install_psmodule <module>[@<minimum version>]: a PowerShell module for this user, from the PowerShell Gallery,
+# through pwsh 7.4 or later's own PSResourceGet. -TrustRepository trusts the Gallery for this one install, which
+# this row asked for; no licence is accepted for the person.
+install_psmodule() {
+  local m=${1%%@*} v=""
+  [[ $1 == *@* ]] && v=${1#*@}
+  have pwsh || { say "    pwsh is not there yet: the powershell row must succeed first"; return 1 }
+  if [[ -n $v ]]; then pwsh -NoProfile -Command "Install-PSResource -Name '$m' -Version '[$v,)' -Scope CurrentUser -TrustRepository"
+  else pwsh -NoProfile -Command "Install-PSResource -Name '$m' -Scope CurrentUser -TrustRepository"; fi
 }
 
 install_row() {   # $1: the macos field
@@ -103,6 +179,7 @@ install_row() {   # $1: the macos field
     brew)    brew install $arg ;;
     cask)    brew install --cask $arg ;;
     npm)     load_node; have npm || { say "    npm is not there yet: node's row must succeed first"; return 1 }; npm install -g $arg ;;
+    psmodule) install_psmodule "$arg" ;;
     special) if (( ${+functions[special_${arg%%:*}]} )); then
                if [[ $arg == *:* ]]; then special_${arg%%:*} "${arg#*:}"; else special_${arg%%:*}; fi
              else say "    no function special_${arg%%:*} in this script"; return 1; fi ;;
@@ -126,29 +203,43 @@ if (( ! CHECK )) && ! have brew; then
   done
   if (( needs_brew )); then
     say "Homebrew is not installed. Its own installer runs now and asks for your Mac's password."
-    /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)" || { say "Homebrew was not installed; nothing else was tried."; exit 1 }
+    /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"   # the list's one unpinned installer: Homebrew publishes it at no version || { say "Homebrew was not installed; nothing else was tried."; exit 1 }
     load_brew || { say "Homebrew is installed but not found; open a new terminal and run this script again."; exit 1 }
   fi
 fi
 
 for row in $rows; do
   parts=("${(@ps:\t:)row}")
-  if (( ${#parts} != 7 )); then say "BAD ROW (${#parts} fields, 7 wanted): ${parts[1]}"; failed=$((failed+1)); continue; fi
-  name=${parts[1]}; group=${parts[2]}; check=${parts[3]}; how=${parts[4]}; need=${parts[6]}
+  if (( ${#parts} != 9 )); then say "BAD ROW (${#parts} fields, 9 wanted): ${parts[1]}"; failed=$((failed+1)); continue; fi
+  name=${parts[1]}; group=${parts[2]}; check=${parts[3]}; how=${parts[4]}; PIN=${parts[7]}; need=${parts[8]}
+  [[ $PIN == - ]] && PIN=""
   if [[ -n $ONLY && $ONLY != *,$group,* ]]; then continue; fi
   if [[ $how == - ]]; then continue; fi                      # not for macOS
-  if present "$check"; then there=$((there+1)); (( CHECK )) && say "ok        $name"; continue; fi
-  if [[ $need == optional ]] && (( ! OPTIONAL )); then
-    skipped=$((skipped+1)); (( CHECK )) && say "optional  $name  (missing; --with-optional installs it: $how)"; continue
+  if present "$check"; then
+    there=$((there+1))
+    if (( CHECK )); then found_line "$how"; say "ok        $name$LINE"; fi
+    continue
   fi
-  if (( CHECK )); then missing=$((missing+1)); say "MISSING   $name  ($how)"; continue; fi
+  if [[ $need == optional ]] && (( ! OPTIONAL )); then
+    skipped=$((skipped+1))
+    if (( CHECK )); then
+      if [[ -n $OLD ]]; then say "optional  $name  (old: $OLD; --with-optional installs it: $how)"
+      else say "optional  $name  (missing; --with-optional installs it: $how)"; fi
+    fi
+    continue
+  fi
+  if (( CHECK )); then
+    missing=$((missing+1))
+    if [[ -n $OLD ]]; then say "OLD       $name  $OLD  ($how)"; else say "MISSING   $name  ($how)"; fi
+    continue
+  fi
   say "== $name ($how)"
   if install_row "$how" && { hash -r; load_brew; present "$check" }; then installed=$((installed+1)); say "   installed: $name"
   else failed=$((failed+1)); say "   NOT installed: $name"; fi
 done
 
 if (( CHECK )); then
-  say "SUMMARY (check): $there there, $missing missing, $skipped optional and missing. Nothing was installed."
+  say "SUMMARY (check): $there there ($ELSEWHERE from elsewhere), $missing missing, $skipped optional and missing. Nothing was installed."
   (( missing == 0 )); exit
 fi
 say "SUMMARY: $there were there, $installed installed, $failed not installed, $skipped optional left out."
