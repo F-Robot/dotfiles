@@ -1,0 +1,61 @@
+{
+  "profiles": [
+    {
+      "name": "pwsh",
+      "commandline": "pwsh.exe -NoLogo",
+      "startingDirectory": "%USERPROFILE%",
+      "colorScheme": "Tokyo Night",
+      "font": {
+        "face": "FiraCode Nerd Font",
+        "size": 11,
+        "features": {
+          "cv02": 1,
+          "cv05": 1,
+          "cv09": 1,
+          "cv14": 1,
+          "ss04": 1,
+          "cv16": 1,
+          "cv31": 1,
+          "cv25": 1,
+          "cv26": 1,
+          "cv32": 1,
+          "cv28": 1,
+          "ss10": 1,
+          "zero": 1,
+          "onum": 1
+        }
+      },
+      "cursorShape": "bar",
+      "opacity": 90,
+      "useAcrylic": false,
+      "padding": "0",
+      "bellStyle": "none",
+      "historySize": 5000
+    }
+  ],
+  "schemes": [
+    {
+      "name": "Tokyo Night",
+      "background": "#1a1b26",
+      "foreground": "#c0caf5",
+      "cursorColor": "#c0caf5",
+      "selectionBackground": "#283457",
+      "black": "#15161e",
+      "red": "#f7768e",
+      "green": "#9ece6a",
+      "yellow": "#e0af68",
+      "blue": "#7aa2f7",
+      "purple": "#bb9af7",
+      "cyan": "#7dcfff",
+      "white": "#a9b1d6",
+      "brightBlack": "#414868",
+      "brightRed": "#ff899d",
+      "brightGreen": "#9fe044",
+      "brightYellow": "#faba4a",
+      "brightBlue": "#8db0ff",
+      "brightPurple": "#c7a9ff",
+      "brightCyan": "#a4daff",
+      "brightWhite": "#c0caf5"
+    }
+  ]
+}

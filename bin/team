@@ -250,6 +250,9 @@ cmd_pane() {
   (( p )) || { print "unknown session of team $name: '$session' (${(j:, :)P_SESSION})"; (( dry )) && exit 1; exec zsh -i }
   role=${P_ROLE[$p]}; model=${P_MODEL[$p]}; folder="$(pane_folder $p "$(<"$dir/folder")")"
   export TEAM="$name" TEAM_SESSION="$name-$session" TEAM_ROLE="$role" TEAM_INDEX="$(<"$dir/index")"
+  # The window's remote-control socket is the launcher's alone (it names it with --to). kitty puts it in every
+  # child's environment; without it, a program in one pane cannot type into or read the other panes.
+  unset KITTY_LISTEN_ON
   if (( ! dry )); then
     # The key is read from the TERMINAL, never from a pipe: with no terminal nothing starts.
     [[ -t 0 && -t 1 ]] || { print -u2 "team: no terminal here; not starting $TEAM_SESSION."; exit 1 }
@@ -300,6 +303,7 @@ cmd_pane() {
     if (( dry )); then
       print -r -- "would run: ${(q-)run[@]}"
       print -r -- "with: TEAM=$TEAM TEAM_SESSION=$TEAM_SESSION TEAM_ROLE=$TEAM_ROLE TEAM_INDEX=$TEAM_INDEX in $folder"
+      print -r -- "kitty socket for the program: ${KITTY_LISTEN_ON:-none}"
       continue
     fi
     # The program is the pane's CHILD, not its replacement: when it ends (a resume that failed, a first start
