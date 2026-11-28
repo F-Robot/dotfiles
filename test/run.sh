@@ -109,8 +109,11 @@ expect "install/link names a file that lies in the repository's folder and git d
 expect "kitty reads the splits layout the launcher needs, and its ten include files are there" 'has "^enabled_layouts splits,stack" "$REPO/config/kitty/config/window.conf" && [ "$(grep -c "^include " "$REPO/config/kitty/kitty.conf")" = 10 ] && for i in $(sed -n "s#^include \./##p" "$REPO/config/kitty/kitty.conf"); do [ -f "$REPO/config/kitty/$i" ] || exit 1; done'
 
 # ---- 3. both shells start clean ----
-run_zsh() { env -i HOME="$H" TERM=xterm-256color PATH="$BARE" zsh -i -c "$1"; }
-run_bash() { env -i HOME="$H" TERM=xterm-256color PATH="$BARE" /bin/bash -i -c "$1"; }
+# DOTFILES_PERSON=1: these shells stand for a PERSON at a terminal (they have none here), so they get what a person
+# gets: the aliases, the options, the completion. The guard itself, which keeps all that from an agent, is tested
+# apart (test/cases), with and without a terminal.
+run_zsh() { env -i HOME="$H" TERM=xterm-256color PATH="$BARE" DOTFILES_PERSON=1 zsh -i -c "$1"; }
+run_bash() { env -i HOME="$H" TERM=xterm-256color PATH="$BARE" DOTFILES_PERSON=1 /bin/bash -i -c "$1"; }
 mkdir -p "$H/.local/share/cargo/bin"                                                              # an older Rust home, as some machines have
 mkdir -p "$H/.nvm"; echo 'NVM_COMPLETION_SAW=${#_comps[@]}' >"$H/.nvm/bash_completion"     # stands in for nvm's own completion file
 mkdir -p "$H/.bun"; printf '%s\n' '_made_up_bun() { :; }' 'compdef _made_up_bun bun' >"$H/.bun/_bun"                     # stands in for bun's: it calls compdef, as the real one does
