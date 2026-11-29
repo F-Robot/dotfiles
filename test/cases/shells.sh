@@ -16,6 +16,10 @@ if [ "$(type -t expect 2>/dev/null)" != function ]; then          # run alone: t
   _shells_alone=1
 fi
 
+# The bash under test: macOS's own 3.2 by default. DOTFILES_TEST_BASH names another (a bash 5, as Debian's is), so
+# the same checks run under it on a Mac too.
+TB="${DOTFILES_TEST_BASH:-/bin/bash}"
+
 CASE_EXPECT=64
 
 # ---- the made-up home and its tools ----
@@ -60,8 +64,8 @@ cd "$SH" || exit 1
 # keeps this machine's Homebrew out of the made-up home, so the made-up tools are the ones found.
 p_zsh() { env -i HOME="$SH" TERM=xterm-256color PATH="$FP" DOTFILES_NO_BREW=1 ZDOTDIR="$SH/zdot" DOTFILES_PERSON=1 zsh -i -c "$1"; }
 a_zsh() { env -i HOME="$SH" TERM=xterm-256color PATH="$FP" DOTFILES_NO_BREW=1 ZDOTDIR="$SH/zdot" zsh -i -c "$1"; }
-p_bash() { env -i HOME="$SH" TERM=xterm-256color PATH="$FP" DOTFILES_NO_BREW=1 DOTFILES_PERSON=1 /bin/bash --rcfile "$REPO/shell/bash/bashrc" -i -c "$1"; }
-a_bash() { env -i HOME="$SH" TERM=xterm-256color PATH="$FP" DOTFILES_NO_BREW=1 /bin/bash --rcfile "$REPO/shell/bash/bashrc" -i -c "$1"; }
+p_bash() { env -i HOME="$SH" TERM=xterm-256color PATH="$FP" DOTFILES_NO_BREW=1 DOTFILES_PERSON=1 "$TB" --rcfile "$REPO/shell/bash/bashrc" -i -c "$1"; }
+a_bash() { env -i HOME="$SH" TERM=xterm-256color PATH="$FP" DOTFILES_NO_BREW=1 "$TB" --rcfile "$REPO/shell/bash/bashrc" -i -c "$1"; }
 # in_tty <command...>: the command with a terminal on both ends (macOS's script and Linux's take other words).
 # script echoes the end of its empty input as "^D" and ends lines with a carriage return: both taken out.
 in_tty() {
@@ -74,7 +78,7 @@ expect "M1: an agent's zsh (no terminal) has no alias and none of options.zsh, a
 expect "M1: an agent's bash (no terminal) has no alias and still finds node" '[ "$(a_bash "alias | wc -l" 2>/dev/null | tr -d " ")" = 0 ] && [ "$(a_bash "node" 2>/dev/null)" = v26.0.0 ]'
 expect "M1: a person's zsh has the aliases and the options" '[ "$(p_zsh "alias ll >/dev/null && [[ -o noclobber ]] && print yes" 2>/dev/null)" = yes ]'
 expect "M1: with a terminal, an agent's documented mark still means no alias; with none, the aliases are there" '[ "$(in_tty env -i HOME="$SH" TERM=xterm PATH="$FP" ZDOTDIR="$SH/zdot" CLAUDECODE=1 zsh -i -c "alias" 2>/dev/null | grep -cvE "^(run-help|which-command)=")" = 0 ] && [ "$(in_tty env -i HOME="$SH" TERM=xterm PATH="$FP" ZDOTDIR="$SH/zdot" zsh -i -c "alias ll >/dev/null && print yes" 2>/dev/null)" = yes ]'
-expect "M1: node is on the PATH of a bash that runs a script and of a zsh script too (from the cache, nvm not read)" 'p_zsh "true" >/dev/null 2>&1; [ "$(env -i HOME="$SH" PATH="$FP" /bin/bash -c ". \"$REPO/shell/bash/bashrc\"; node" 2>/dev/null)" = v26.0.0 ] && printf "node\n" >"$SH/run-node.zsh" && [ "$(env -i HOME="$SH" PATH="$FP" ZDOTDIR="$SH/zdot" zsh "$SH/run-node.zsh" 2>/dev/null)" = v26.0.0 ]'
+expect "M1: node is on the PATH of a bash that runs a script and of a zsh script too (from the cache, nvm not read)" 'p_zsh "true" >/dev/null 2>&1; [ "$(env -i HOME="$SH" PATH="$FP" "$TB" -c ". \"$REPO/shell/bash/bashrc\"; node" 2>/dev/null)" = v26.0.0 ] && printf "node\n" >"$SH/run-node.zsh" && [ "$(env -i HOME="$SH" PATH="$FP" ZDOTDIR="$SH/zdot" zsh "$SH/run-node.zsh" 2>/dev/null)" = v26.0.0 ]'
 expect "M1: the override is not handed down to a child shell" '[ "$(p_zsh "zsh -fc \"print \\\${DOTFILES_PERSON:-unset}\"" 2>/dev/null)" = unset ]'
 
 # ---- S1: nvm is read on its first use; the inits come from a cache ----
@@ -93,7 +97,7 @@ expect "S4: the right prompt is empty when starship's configuration has none" '[
 
 # ---- S2: the PATH ----
 expect "S2: no folder twice in zsh's PATH, even when the PATH it starts with has repeats" '[ "$(env -i HOME="$SH" TERM=xterm PATH="$FP:$SH/.cargo/bin:/usr/bin" ZDOTDIR="$SH/zdot" DOTFILES_PERSON=1 zsh -i -c "print -l \$path" 2>/dev/null | sort | uniq -d | wc -l | tr -d " ")" = 0 ]'
-expect "S2: path_add moves a folder that is already there to the front" '[ "$(env -i HOME="$SH" PATH="$FP" DOTFILES_PERSON=1 /bin/bash --rcfile "$REPO/shell/bash/bashrc" -i -c "path_add /usr/bin; echo \${PATH%%:*}; echo \$PATH | tr : \"\n\" | grep -c ^/usr/bin\$" 2>/dev/null | tr "\n" " ")" = "/usr/bin 1 " ]'
+expect "S2: path_add moves a folder that is already there to the front" '[ "$(env -i HOME="$SH" PATH="$FP" DOTFILES_PERSON=1 "$TB" --rcfile "$REPO/shell/bash/bashrc" -i -c "path_add /usr/bin; echo \${PATH%%:*}; echo \$PATH | tr : \"\n\" | grep -c ^/usr/bin\$" 2>/dev/null | tr "\n" " ")" = "/usr/bin 1 " ]'
 
 # ---- S3: zsh's keys ----
 k() { p_zsh "bindkey -M $1 '$2'" 2>/dev/null | awk '{print $2}'; }
@@ -133,7 +137,7 @@ p_zsh 'true' >/dev/null 2>&1                                       # the default
 printf 'node\n' >"$SH/run-node.zsh"
 in_dir() { (cd "$1" && shift && "$@"); }
 expect ".nvmrc: a zsh script started in a folder whose .nvmrc says 24 (or below it) runs the newest installed 24; outside it, the default" '[ "$(in_dir "$SH/app/sub" env -i HOME="$SH" PATH="$FP" ZDOTDIR="$SH/zdot" zsh "$SH/run-node.zsh" 2>/dev/null)" = v24.12.0 ] && [ "$(in_dir "$SH" env -i HOME="$SH" PATH="$FP" ZDOTDIR="$SH/zdot" zsh "$SH/run-node.zsh" 2>/dev/null)" = v26.0.0 ]'
-expect ".nvmrc: a bash that runs a script in that folder runs 24 too" '[ "$(in_dir "$SH/app" env -i HOME="$SH" PATH="$FP" /bin/bash -c ". \"$REPO/shell/bash/bashrc\"; node" 2>/dev/null)" = v24.12.0 ]'
+expect ".nvmrc: a bash that runs a script in that folder runs 24 too" '[ "$(in_dir "$SH/app" env -i HOME="$SH" PATH="$FP" "$TB" -c ". \"$REPO/shell/bash/bashrc\"; node" 2>/dev/null)" = v24.12.0 ]'
 expect ".nvmrc: an agent's interactive zsh started there runs 24" '[ "$(in_dir "$SH/app" env -i HOME="$SH" TERM=xterm PATH="$FP" ZDOTDIR="$SH/zdot" zsh -i -c node 2>/dev/null)" = v24.12.0 ]'
 expect ".nvmrc: a person's zsh follows the folder as it moves (cd in: 24; cd out: the default)" '[ "$(p_zsh "cd \"$SH/app\"; node; cd \"$SH\"; node" 2>/dev/null | tr "\n" " ")" = "v24.12.0 v26.0.0 " ]'
 expect ".nvmrc: a person's bash follows the folder at its next prompt" '[ "$(p_bash "cd \"$SH/app\"; eval \"\$PROMPT_COMMAND\"; node; cd \"$SH\"; eval \"\$PROMPT_COMMAND\"; node" 2>/dev/null | tr "\n" " ")" = "v24.12.0 v26.0.0 " ]'
@@ -146,7 +150,7 @@ PE="$(sed -n 's/^ *export \([A-Z_0-9]*\)=.*/\1/p' "$REPO/shell/shared/env-person
 expect "F1: env.sh exports none of env-person.sh's names, and nothing exports RIPGREP_CONFIG_PATH (an agent's own search reads it)" '( for n in $PE; do grep -qE "^ *export $n=" "$REPO/shell/shared/env.sh" && exit 1; done; exit 0 ) && ! grep -rqE "^ *export RIPGREP_CONFIG_PATH" "$REPO/shell"'
 INH="MANPAGER=nvim LESS=-X NPM_CONFIG_SIGN_GIT_TAG=true FZF_DEFAULT_OPTS=--x RIPGREP_CONFIG_PATH=/x"
 expect "F1: an agent's interactive zsh started WITH a person's exports ends without them" '[ -z "$(env -i HOME="$SH" TERM=xterm PATH="$FP" ZDOTDIR="$SH/zdot" CLAUDECODE=1 $INH zsh -i -c "print -r -- \$MANPAGER\$LESS\$NPM_CONFIG_SIGN_GIT_TAG\$FZF_DEFAULT_OPTS\$RIPGREP_CONFIG_PATH" 2>/dev/null)" ]'
-expect "F1: an agent's command (a marked zsh -c, a bash that runs a script) ends without them too" '[ -z "$(env -i HOME="$SH" PATH="$FP" ZDOTDIR="$SH/zdot" CLAUDECODE=1 $INH zsh -c "print -r -- \$MANPAGER\$LESS\$RIPGREP_CONFIG_PATH" 2>/dev/null)" ] && [ -z "$(env -i HOME="$SH" PATH="$FP" GEMINI_CLI=1 $INH /bin/bash -c ". \"$REPO/shell/bash/bashrc\"; echo \$MANPAGER\$LESS" 2>/dev/null)" ]'
+expect "F1: an agent's command (a marked zsh -c, a bash that runs a script) ends without them too" '[ -z "$(env -i HOME="$SH" PATH="$FP" ZDOTDIR="$SH/zdot" CLAUDECODE=1 $INH zsh -c "print -r -- \$MANPAGER\$LESS\$RIPGREP_CONFIG_PATH" 2>/dev/null)" ] && [ -z "$(env -i HOME="$SH" PATH="$FP" GEMINI_CLI=1 $INH "$TB" -c ". \"$REPO/shell/bash/bashrc\"; echo \$MANPAGER\$LESS" 2>/dev/null)" ]'
 AL="$(sed -n '/^_dots_forget_person_exports()/,/^}/p' "$REPO/shell/shared/agent.sh" | tr ' \\' '\n\n' | grep -E '^[A-Z][A-Z_0-9]+$' | grep -v '^RIPGREP_CONFIG_PATH$' | sort -u | tr '\n' ' ')"
 expect "F1: the names an agent loses (agent.sh) are exactly the names a person's shell exports (env-person.sh)" '[ -n "$PE" ] && [ "$AL" = "$PE" ]'
 mkdir -p "$SH/.config/ripgrep"; : >"$SH/.config/ripgrep/config"
@@ -154,7 +158,7 @@ expect "F1: a person's rg reads ripgrep's file, through a function, with no expo
 
 # ---- node's default without the cache, nvm never read (the review's F2) ----
 rm -f "$SH/.cache/dotfiles/nvm-default-bin"; n0="$(reads)"
-expect "F2: with no cache, a bash script and a zsh -c find the default's node, and nvm.sh is not read" '[ "$(in_dir "$SH" env -i HOME="$SH" PATH="$FP" /bin/bash -c ". \"$REPO/shell/bash/bashrc\"; node" 2>/dev/null)" = v26.0.0 ] && rm -f "$SH/.cache/dotfiles/nvm-default-bin" && [ "$(in_dir "$SH" env -i HOME="$SH" PATH="$FP" ZDOTDIR="$SH/zdot" zsh -c node 2>/dev/null)" = v26.0.0 ] && [ "$(reads)" = "$n0" ]'
+expect "F2: with no cache, a bash script and a zsh -c find the default's node, and nvm.sh is not read" '[ "$(in_dir "$SH" env -i HOME="$SH" PATH="$FP" "$TB" -c ". \"$REPO/shell/bash/bashrc\"; node" 2>/dev/null)" = v26.0.0 ] && rm -f "$SH/.cache/dotfiles/nvm-default-bin" && [ "$(in_dir "$SH" env -i HOME="$SH" PATH="$FP" ZDOTDIR="$SH/zdot" zsh -c node 2>/dev/null)" = v26.0.0 ] && [ "$(reads)" = "$n0" ]'
 
 # ---- an optional tool's aliases only where the tool is (the review's L1) ----
 expect "L1: no pm2 aliases where pm2 is not installed" '! p_zsh "alias pg" >/dev/null 2>&1 && ! p_bash "alias pl" >/dev/null 2>&1'
@@ -201,8 +205,8 @@ printf "alias fromlocal='echo local'\n[ -n \"\${ZSH_VERSION:-}\" ] && alias -s t
 mkdir -p "$SH/zdot-local"
 printf 'source "%s/shell/zsh/zshenv"\n' "$LC" >"$SH/zdot-local/.zshenv"; printf 'source "%s/shell/zsh/zshrc"\n' "$LC" >"$SH/zdot-local/.zshrc"
 l_env() { env -i HOME="$SH" TERM=xterm-256color PATH="$FP" DOTFILES_NO_BREW=1 ZDOTDIR="$SH/zdot-local" "$@" 2>/dev/null | tr '\n' ' '; }
-expect "L: an agent's zsh and bash (no terminal) keep no alias from local.sh (zsh: no suffix alias either), and keep its exports" '[ "$(l_env zsh -i -c "alias | grep -c .; alias -s | grep -c .; print -r -- \$FROM_LOCAL_SH")" = "0 0 yes " ] && [ "$(l_env /bin/bash --rcfile "$LC/shell/bash/bashrc" -i -c "alias | grep -c .; echo \$FROM_LOCAL_SH")" = "0 yes " ]'
-expect "L: a person's zsh and bash keep local.sh's alias (zsh: and its suffix alias)" '[ "$(l_env DOTFILES_PERSON=1 zsh -i -c "alias fromlocal; alias -s txt")" = "fromlocal='"'"'echo local'"'"' txt=cat " ] && [ "$(l_env DOTFILES_PERSON=1 /bin/bash --rcfile "$LC/shell/bash/bashrc" -i -c "alias fromlocal")" = "alias fromlocal='"'"'echo local'"'"' " ]'
+expect "L: an agent's zsh and bash (no terminal) keep no alias from local.sh (zsh: no suffix alias either), and keep its exports" '[ "$(l_env zsh -i -c "alias | grep -c .; alias -s | grep -c .; print -r -- \$FROM_LOCAL_SH")" = "0 0 yes " ] && [ "$(l_env "$TB" --rcfile "$LC/shell/bash/bashrc" -i -c "alias | grep -c .; echo \$FROM_LOCAL_SH")" = "0 yes " ]'
+expect "L: a person's zsh and bash keep local.sh's alias (zsh: and its suffix alias)" '[ "$(l_env DOTFILES_PERSON=1 zsh -i -c "alias fromlocal; alias -s txt")" = "fromlocal='"'"'echo local'"'"' txt=cat " ] && [ "$(l_env DOTFILES_PERSON=1 "$TB" --rcfile "$LC/shell/bash/bashrc" -i -c "alias fromlocal")" = "alias fromlocal='"'"'echo local'"'"' " ]'
 
 # ---- N: one node folder on the PATH, whatever nvm itself or a parent shell left there ----
 # `nvm install` and `nvm use` put their own node folder on the PATH; a shell started from another inherits its. When a
@@ -251,20 +255,22 @@ expect "C: a tool whose start code is now empty (a failing init) leaves no cache
 rm -f "$SB/zoxide" "$SH/.cargo/bin/zoxide" "$SH/zoxide-runs" "$SH/.cache/dotfiles/zoxide."*
 
 # ---- G: key bindings only where there is a line editor (fzf's and atuin's start code needs one) ----
+# (bash itself says one line when it starts interactive with no terminal, and bash 4 and later a second one before
+# it, "cannot set terminal process group": both are bash's own, not these files'.)
 # zsh -i -c with no terminal has no line editor: fzf's start code then prints "can't change option: zle", and in
 # bash its `bind` lines print the terminal's meta-key escape. A person at a terminal has one.
 printf '#!/bin/sh\necho "_DOTS_FZF=1"\n' >"$SB/fzf"; printf '#!/bin/sh\necho "_DOTS_ATUIN=1"\n' >"$SB/atuin"; chmod +x "$SB/fzf" "$SB/atuin"
 rm -f "$SH/.cache/dotfiles/fzf."* "$SH/.cache/dotfiles/atuin."*
 g_tty_zsh() { in_tty env -i HOME="$SH" TERM=xterm PATH="$FP" ZDOTDIR="$SH/zdot" DOTFILES_PERSON=1 DOTFILES_NO_BREW=1 zsh -i -c "$1" 2>/dev/null | sed 's/\x1b\[[?0-9;]*[a-zA-Z]//g' | tail -1 | tr -d '[:space:]'; }
-g_tty_bash() { in_tty env -i HOME="$SH" TERM=xterm PATH="$FP" DOTFILES_PERSON=1 DOTFILES_NO_BREW=1 /bin/bash --rcfile "$REPO/shell/bash/bashrc" -i -c "$1" 2>/dev/null | sed 's/\x1b\[[?0-9;]*[a-zA-Z]//g' | tail -1 | tr -d '[:space:]'; }
+g_tty_bash() { in_tty env -i HOME="$SH" TERM=xterm PATH="$FP" DOTFILES_PERSON=1 DOTFILES_NO_BREW=1 "$TB" --rcfile "$REPO/shell/bash/bashrc" -i -c "$1" 2>/dev/null | sed 's/\x1b\[[?0-9;]*[a-zA-Z]//g' | tail -1 | tr -d '[:space:]'; }
 expect "G: a person's zsh with no line editor (zsh -i -c, no terminal) reads neither fzf's nor atuin's key bindings" '[ -z "$(p_zsh "print -r -- \$_DOTS_FZF\$_DOTS_ATUIN" 2>/dev/null)" ]'
 expect "G: a person's zsh at a terminal reads both" '[ "$(g_tty_zsh "print -r -- \$_DOTS_FZF\$_DOTS_ATUIN")" = 11 ]'
 expect "G: a person's bash with no terminal does not read fzf's key bindings; at a terminal it does" '[ -z "$(p_bash "printf %s \"\$_DOTS_FZF\"" 2>/dev/null)" ] && [ "$(g_tty_bash "printf %s \$_DOTS_FZF")" = 1 ]'
-expect "G: with fzf installed, a person's zsh and bash with no terminal start with nothing on stderr or stdout" '[ -z "$(p_zsh "true" 2>&1)" ] && [ -z "$(p_bash "true" 2>&1 | grep -v "no job control")" ]'
+expect "G: with fzf installed, a person's zsh and bash with no terminal start with nothing on stderr or stdout" '[ -z "$(p_zsh "true" 2>&1)" ] && [ -z "$(p_bash "true" 2>&1 | grep -v -E "no job control in this shell|cannot set terminal process group")" ]'
 rm -f "$SB/fzf" "$SB/atuin" "$SH/.cache/dotfiles/fzf."* "$SH/.cache/dotfiles/atuin."*
 
 # ---- every shell file of this case parses in both shells ----
-expect "the shells' files parse (bash 3.2 for the shared ones, zsh for all)" '( for f in "$REPO"/shell/shared/*.sh "$REPO"/shell/bash/*.sh "$REPO/shell/bash/bashrc"; do /bin/bash -n "$f" || exit 1; done; for f in "$REPO"/shell/shared/*.sh "$REPO"/shell/zsh/*.zsh "$REPO/shell/zsh/zshrc"; do zsh -n "$f" || exit 1; done )'
+expect "the shells' files parse (bash 3.2 for the shared ones, zsh for all)" '( for f in "$REPO"/shell/shared/*.sh "$REPO"/shell/bash/*.sh "$REPO/shell/bash/bashrc"; do "$TB" -n "$f" || exit 1; done; for f in "$REPO"/shell/shared/*.sh "$REPO"/shell/zsh/*.zsh "$REPO/shell/zsh/zshrc"; do zsh -n "$f" || exit 1; done )'
 
 cd "$REPO" || true
 if [ "${_shells_alone:-}" = 1 ]; then
