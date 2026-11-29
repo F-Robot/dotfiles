@@ -145,7 +145,7 @@ mkdir -p "$H/.nvm"; echo 'NVM_COMPLETION_SAW=${#_comps[@]}' >"$H/.nvm/bash_compl
 mkdir -p "$H/.bun"; printf '%s\n' '_made_up_bun() { :; }' 'compdef _made_up_bun bun' >"$H/.bun/_bun"                     # stands in for bun's: it calls compdef, as the real one does
 run_zsh 'print started' >"$T/zsh.out" 2>"$T/zsh.err"
 expect "zsh starts from the made-up home with no error line" 'has "^started$" "$T/zsh.out" && [ ! -s "$T/zsh.err" ]'
-run_bash 'echo started' >"$T/bash.out" 2>"$T/bash.err.all"; grep -v 'no job control in this shell' "$T/bash.err.all" >"$T/bash.err" || true
+run_bash 'echo started' >"$T/bash.out" 2>"$T/bash.err.all"; grep -v -E 'no job control in this shell|cannot set terminal process group' "$T/bash.err.all" >"$T/bash.err" || true     # bash's own lines with no terminal (4 and later print both)
 expect "bash starts from the made-up home with no error line (bash $("$TEST_BASH" -c 'echo $BASH_VERSION'))" 'has "^started$" "$T/bash.out" && [ ! -s "$T/bash.err" ]'
 expect "each shell found the repository by itself" '[ "$(run_zsh "print -r -- \$DOTFILES" 2>/dev/null)" = "$REPO" ] && [ "$(run_bash "echo \$DOTFILES" 2>/dev/null)" = "$REPO" ]'
 echo 'export FROM_LOCAL=yes' >"$T/local.sh"
@@ -166,7 +166,7 @@ expect "nvm's own completion is read by both shells, and in zsh only after the c
 run_zsh 'for k in ${(ko)aliases}; do print -r -- "$k=${aliases[$k]}"; done' 2>/dev/null | grep -v -E '^(run-help|which-command|uuidgen)=' | sort >"$T/alias.zsh"
 run_bash 'alias' 2>/dev/null | sed -e 's/^alias //' -e "s/='\\(.*\\)'\$/=\\1/" -e "s/'\\\\''/'/g" | grep -v -E '^(ex|cl|mk)=' | sort >"$T/alias.bash"
 expect "both shells hold the same shared aliases, name by name and value by value ($(wc -l <"$T/alias.zsh" | tr -d ' '))" '[ -s "$T/alias.zsh" ] && cmp -s "$T/alias.zsh" "$T/alias.bash"'
-expect "zsh has its own alias and bash has its own three, and neither has the other's" 'run_zsh "alias uuidgen" >/dev/null 2>&1 && ! run_bash "alias uuidgen" >/dev/null 2>&1 && run_bash "alias ex && alias mk" >/dev/null 2>&1 && ! run_zsh "alias ex" >/dev/null 2>&1'
+expect "zsh has its own alias where pbcopy is (macOS) and bash has its own three, and neither has the other's" '{ ! PATH="$BARE" command -v pbcopy >/dev/null 2>&1 || run_zsh "alias uuidgen" >/dev/null 2>&1; } && ! run_bash "alias uuidgen" >/dev/null 2>&1 && run_bash "alias ex && alias mk" >/dev/null 2>&1 && ! run_zsh "alias ex" >/dev/null 2>&1'
 NAMES="$(sed -n 's/^ *export \([A-Z_0-9]*\)=.*/\1/p' "$REPO/shell/shared/env.sh" | grep -v '^GPG_TTY$' | sort -u | tr '\n' ' ')"
 run_zsh "for n in $NAMES; do print -r -- \"\$n=\${(P)n}\"; done" 2>/dev/null >"$T/env.zsh"
 run_bash "for n in $NAMES; do echo \"\$n=\${!n}\"; done" 2>/dev/null >"$T/env.bash"
