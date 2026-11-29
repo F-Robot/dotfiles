@@ -308,6 +308,9 @@ team template                            prints the default template, to copy an
   session is given). `examples/team-eight-panes.template` is an eight-pane window with neutral names; a real team's
   template lives outside the repository and is copied into the team's state at its first `team up`
   (`--template <file>`).
+- The layout is `grid`, `columns <n>`, or `rows` with one word per row giving its panes' widths: `layout rows 2,1,1
+  1,1,1,1` is a first pane two wide beside two of one, then a row of four; the panes fill the rows in the template's
+  order.
 - The first `up` makes an id for each session. The ids live in `~/.local/state/team/<name>/`, outside every
   repository. A new machine has none: its first `up` makes new ids and new sessions.
 - A pane does not remember whether it ever started. Before each start it looks whether the program's own record of

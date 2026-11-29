@@ -11,6 +11,8 @@
 # A TEMPLATE says which panes a team has:
 #   pane <session> <role> <model or -> [folder, if not the team's]
 #   layout grid | columns <n>          (the panes are placed row by row)
+#   layout rows <widths> <widths>...   (one word per row, its panes' widths: rows 2,1,1 1,1,1,1 is a pane two wide
+#                                       beside two one wide, then four of one; the panes fill the rows in order)
 #   start <the first words a NEW session is given>     {team} {session} {role} {folder} are filled in
 #   cli <command>                      (the program each pane runs; default: claude)
 #   record <pattern with {id}>         (where that program keeps a session's own record; default: its file under
@@ -108,14 +110,15 @@ rc() {           # $1: team; then kitten @'s own arguments, given the team's pas
 }
 
 # ---- the template, read into arrays ----
-typeset -a P_SESSION P_ROLE P_MODEL P_FOLDER
+typeset -a P_SESSION P_ROLE P_MODEL P_FOLDER T_ROWS
 RECORD_DEFAULT='~/.claude/projects/*/{id}.jsonl'
-T_LAYOUT=grid; T_COLUMNS=0; T_START=""; T_CLI=claude; T_RECORD="$RECORD_DEFAULT"
+T_LAYOUT=grid; T_COLUMNS=0; T_ROWS=(); T_START=""; T_CLI=claude; T_RECORD="$RECORD_DEFAULT"
 read_template() {   # $1: file. It dies on a line it does not know: nothing is made from a bad template.
-  local line word rest
+  local line word rest r
   local -a f g
+  local -i placed
   P_SESSION=(); P_ROLE=(); P_MODEL=(); P_FOLDER=()
-  T_LAYOUT=grid; T_COLUMNS=0; T_START=""; T_CLI=claude; T_RECORD="$RECORD_DEFAULT"
+  T_LAYOUT=grid; T_COLUMNS=0; T_ROWS=(); T_START=""; T_CLI=claude; T_RECORD="$RECORD_DEFAULT"
   while IFS= read -r line || [[ -n $line ]]; do
     line="${line%%$'\r'}"
     [[ $line == \#* || -z "${line// /}" ]] && continue
@@ -130,6 +133,11 @@ read_template() {   # $1: file. It dies on a line it does not know: nothing is m
               case ${g[1]:-} in
                 grid) T_LAYOUT=grid ;;
                 columns) [[ ${g[2]:-} == <1-> ]] || die "layout columns needs a number: $line"; T_LAYOUT=columns; T_COLUMNS=${g[2]} ;;
+                rows) (( ${#g} >= 2 )) || die "layout rows needs at least one row of widths, such as 2,1,1: $line"
+                      for r in ${g[2,-1]}; do
+                        [[ $r == ([1-9][0-9]#)(,[1-9][0-9]#)# ]] || die "a row of layout rows is its panes' widths, such as 2,1,1: $r"
+                      done
+                      T_LAYOUT=rows; T_ROWS=(${g[2,-1]}) ;;
                 *) die "unknown layout: $line" ;;
               esac ;;
       start)  T_START="$rest" ;;
@@ -139,6 +147,11 @@ read_template() {   # $1: file. It dies on a line it does not know: nothing is m
     esac
   done <"$1"
   (( ${#P_SESSION} >= 1 )) || die "the template names no pane"
+  if [[ $T_LAYOUT == rows ]]; then
+    placed=0
+    for r in $T_ROWS; do (( placed += ${#${(s:,:)r}} )); done
+    (( placed == ${#P_SESSION} )) || die "layout rows places $placed panes; the template names ${#P_SESSION}"
+  fi
 }
 pane_folder() {     # $1: pane number; $2: the team's folder. A folder written ~/... is under the home folder.
   local p="${P_FOLDER[$1]}"
@@ -251,25 +264,51 @@ cmd_up() {
   done
   rc $name set-window-title --match id:1 "${P_SESSION[1]}" >/dev/null
 
-  # Pane p (counted from 1, row by row) sits in row (p-1)/cols and column (p-1)%cols. kitty numbers its panes
-  # in the order they are made, so the pane made j-th has the id j: ID[p] remembers it.
+  # kitty numbers its panes in the order they are made, so the pane made j-th has the id j: ID[p] remembers it.
   typeset -A ID; ID[1]=1; idx=1
-  # the first row: each new pane takes, from the pane at its left, the share of the columns still to come
-  for (( c = 2; c <= cols; c++ )); do
-    (( idx++ )); ID[$c]=$idx
-    bias=$(( 100 * (cols - c + 1) / (cols - c + 2) ))
-    launch_pane ${ID[$((c-1))]} vsplit $bias $c "$name" "$folder"
-  done
-  # the rows below: each new pane takes, from the pane above it, the share of the rows still to come
-  for (( i = cols + 1; i <= n; i++ )); do
-    (( idx++ )); ID[$i]=$idx
-    row=$(( (i - 1) / cols )); col=$(( (i - 1) % cols ))
-    rows_in_col=$(( (n - col - 1) / cols + 1 ))
-    bias=$(( 100 * (rows_in_col - row) / (rows_in_col - row + 1) ))
-    launch_pane ${ID[$((i-cols))]} hsplit $bias $i "$name" "$folder"
-  done
+  if [[ $T_LAYOUT == rows ]]; then
+    place_rows "$name" "$folder"
+  else
+    # Pane p (counted from 1, row by row) sits in row (p-1)/cols and column (p-1)%cols.
+    # the first row: each new pane takes, from the pane at its left, the share of the columns still to come
+    for (( c = 2; c <= cols; c++ )); do
+      (( idx++ )); ID[$c]=$idx
+      bias=$(( 100 * (cols - c + 1) / (cols - c + 2) ))
+      launch_pane ${ID[$((c-1))]} vsplit $bias $c "$name" "$folder"
+    done
+    # the rows below: each new pane takes, from the pane above it, the share of the rows still to come
+    for (( i = cols + 1; i <= n; i++ )); do
+      (( idx++ )); ID[$i]=$idx
+      row=$(( (i - 1) / cols )); col=$(( (i - 1) % cols ))
+      rows_in_col=$(( (n - col - 1) / cols + 1 ))
+      bias=$(( 100 * (rows_in_col - row) / (rows_in_col - row + 1) ))
+      launch_pane ${ID[$((i-cols))]} hsplit $bias $i "$name" "$folder"
+    done
+  fi
   rc $name focus-window --match id:1 >/dev/null
   print -r -- "team $name: $n panes on $folder (number $(<"$dir/index"), socket $s)"
+}
+# place_rows <team> <folder>: the rows layout. The rows first: the first pane of each row is split off the row above,
+# taking the share of the rows still to come, while every row is still whole. Then each row from its left: each new
+# pane is split off the one at its left, taking the share of the row's widths still to come. It uses cmd_up's ID
+# and idx (the window's first pane is the first row's first pane).
+place_rows() {
+  local -a first w
+  local -i R=${#T_ROWS} r p=1 j k rest
+  for (( r = 1; r <= R; r++ )); do first[r]=$p; (( p += ${#${(s:,:)T_ROWS[r]}} )); done
+  for (( r = 2; r <= R; r++ )); do
+    (( idx++ )); ID[${first[r]}]=$idx
+    launch_pane ${ID[${first[r-1]}]} hsplit $(( 100 * (R - r + 1) / (R - r + 2) )) ${first[r]} "$1" "$2"
+  done
+  for (( r = 1; r <= R; r++ )); do
+    w=(${(s:,:)T_ROWS[r]})
+    for (( j = 2; j <= ${#w}; j++ )); do
+      p=$(( first[r] + j - 1 ))
+      (( idx++ )); ID[$p]=$idx
+      rest=0; for (( k = j; k <= ${#w}; k++ )); do (( rest += w[k] )); done
+      launch_pane ${ID[$((p-1))]} vsplit $(( 100 * rest / (rest + w[j-1]) )) $p "$1" "$2"
+    done
+  done
 }
 launch_pane() {     # the id of the pane to split, vsplit|hsplit, bias, pane number, team, folder
   rc "$5" launch --next-to=id:$1 --location=$2 --bias=$3 --keep-focus --title "${P_SESSION[$4]}" \
