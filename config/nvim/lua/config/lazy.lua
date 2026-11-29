@@ -1,18 +1,45 @@
-local lazypath = vim.fn.stdpath("data") .. "/lazy/lazy.nvim"
+-- A NEW machine installs every plugin at the lock's pin. lazy.nvim installs in rounds: the plugins of a spec it cannot
+-- read yet (LazyVim's own, before LazyVim is there) come in a second round, after the first round has rewritten the
+-- lock from what was installed, so they would get their newest commits and the tracked lock would change. So
+-- lazy.nvim and LazyVim are cloned here first, each at its pin in lazy-lock.json: the first round knows every spec.
+local lockfile = vim.fn.stdpath("config") .. "/lazy-lock.json"
+local function pin(name)
+  local ok, lock = pcall(function()
+    return vim.json.decode(table.concat(vim.fn.readfile(lockfile), "\n"))
+  end)
+  return ok and type(lock) == "table" and type(lock[name]) == "table" and lock[name].commit or nil
+end
 
-if not (vim.uv or vim.loop).fs_stat(lazypath) then
-  local lazyrepo = "https://github.com/folke/lazy.nvim.git"
-  local out = vim.fn.system({ "git", "clone", "--filter=blob:none", "--branch=stable", lazyrepo, lazypath })
+-- at_pin(name, repository, branch without a pin): the plugin's folder, cloned and at its pin if it was missing.
+local function at_pin(name, repo, branch)
+  local dir = vim.fn.stdpath("data") .. "/lazy/" .. name
+  if (vim.uv or vim.loop).fs_stat(dir) then
+    return dir
+  end
+  local commit = pin(name)
+  local clone = { "git", "clone", "--filter=blob:none" }
+  if not commit then
+    vim.list_extend(clone, { "--branch=" .. branch })
+  end
+  vim.list_extend(clone, { "https://github.com/" .. repo .. ".git", dir })
+  local out = vim.fn.system(clone)
+  if vim.v.shell_error == 0 and commit then
+    out = vim.fn.system({ "git", "-C", dir, "checkout", "--quiet", commit })
+  end
   if vim.v.shell_error ~= 0 then
     vim.api.nvim_echo({
-      { "Failed to clone lazy.nvim:\n", "ErrorMsg" },
+      { "Failed to clone " .. name .. ":\n", "ErrorMsg" },
       { out, "WarningMsg" },
       { "\nPress any key to exit..." },
     }, true, {})
     vim.fn.getchar()
     os.exit(1)
   end
+  return dir
 end
+
+local lazypath = at_pin("lazy.nvim", "folke/lazy.nvim", "stable")
+at_pin("LazyVim", "LazyVim/LazyVim", "main")
 
 vim.opt.rtp:prepend(lazypath)
 
