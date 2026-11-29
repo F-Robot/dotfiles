@@ -2,7 +2,7 @@
 # test/run.sh, which gives it expect, has, lnk, snapshot, REPO, T, H and BARE. Every check runs in made-up home
 # folders, with fake package managers where one is called: nothing is installed and nothing is fetched.
 
-CASE_EXPECT=78
+CASE_EXPECT=80
 
 # ---- an --undo that cannot finish keeps its record, says FAILED, ends non-zero; the next --undo finishes it ----
 H8="$T/home8"; mkdir -p "$H8/.config/kitty"; echo old >"$H8/.config/kitty/kitty.conf"; echo "export MINE=1" >"$H8/.zshrc"
@@ -351,3 +351,16 @@ printf 'pester\teditor\tpsmodule:Pester@5.7.1\tpsmodule:Pester@5.7.1\tpsmodule:P
 env -i HOME="$D23/home" PATH="$D23/fake:$BARE" DEPS_TEST=1 DEPS_NO_BREW=1 DEPS_LIST="$D23/pester.tsv" zsh "$REPO/deps/dependencies-macos.zsh" >/dev/null 2>&1
 env -i HOME="$D23/home" PATH="$D23/fake:$BARE" DEPS_TEST=1 DEPS_LIST="$D23/pester.tsv" /bin/bash "$REPO/deps/dependencies-debian.bash" >/dev/null 2>&1
 expect "a PowerShell module is installed from the PowerShell Gallery by name (both POSIX scripts; the Windows script and dots.ps1 by their text)" '[ "$(grep -c "Install-PSResource -Name .Pester. -Version .\[5.7.1,). -Repository PSGallery" "$D23/pwsh.log")" = 2 ] && grep -q "Install-PSResource -Name \$name -Version \"\[\$min,)\" -Repository PSGallery" "$REPO/deps/dependencies-windows.ps1" && grep -q "Update-PSResource -Name \$m -Repository PSGallery" "$REPO/bin/dots.ps1"'
+
+# ---- dots doctor names a plugin lock that differs from the repository's (a new machine's first editor start rewrote
+# it), with the way back, and changes nothing itself: a copy of dots in a made-up repository whose lock is committed ----
+D25="$T/lock25"; mkdir -p "$D25/repo/bin" "$D25/repo/config/nvim" "$D25/home"; R25="$(cd "$D25/repo" && pwd -P)"
+cp "$REPO/bin/dots" "$R25/bin/dots"; printf '{ "lazy.nvim": { "branch": "main", "commit": "aaaa" } }\n' >"$R25/config/nvim/lazy-lock.json"
+p5_git25() { env -i HOME="$D25/home" PATH="$PATH" git -C "$R25" -c user.name=test -c user.email=test "$@"; }   # the made-up home's git: no person's config
+p5_git25 init -q && p5_git25 add -A && p5_git25 commit -q -m lock
+p5_doc25() { env -i HOME="$D25/home" PATH="$BARE" DOTS_OS=macos /bin/bash "$R25/bin/dots" doctor >"$1" 2>&1; }
+p5_doc25 "$D25/clean.out"
+printf '{ "lazy.nvim": { "branch": "main", "commit": "bbbb" } }\n' >"$R25/config/nvim/lazy-lock.json"; cp "$R25/config/nvim/lazy-lock.json" "$D25/changed.json"
+p5_doc25 "$D25/dirty.out"
+expect "dots doctor says nothing of a plugin lock that is the repository's" '[ -s "$D25/clean.out" ] && ! has "^LOCK " "$D25/clean.out"'
+expect "dots doctor names a plugin lock that differs from the repository's, in one line with the way back (git checkout, then Lazy! restore), and changes nothing" '[ "$(grep -c "^LOCK " "$D25/dirty.out")" = 1 ] && has "^LOCK   config/nvim/lazy-lock.json differs from the repository.s" "$D25/dirty.out" && has "git -C $R25 checkout -- config/nvim/lazy-lock.json, then nvim --headless \"\\+Lazy! restore\" \\+qa" "$D25/dirty.out" && cmp -s "$R25/config/nvim/lazy-lock.json" "$D25/changed.json" && [ -n "$(p5_git25 status --porcelain -- config/nvim/lazy-lock.json)" ]'
