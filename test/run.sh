@@ -137,14 +137,16 @@ expect "kitty reads the splits layout the launcher needs, and its ten include fi
 # gets: the aliases, the options, the completion. The guard itself, which keeps all that from an agent, is tested
 # apart (test/cases), with and without a terminal.
 run_zsh() { env -i HOME="$H" TERM=xterm-256color PATH="$BARE" DOTFILES_PERSON=1 zsh -i -c "$1"; }
-run_bash() { env -i HOME="$H" TERM=xterm-256color PATH="$BARE" DOTFILES_PERSON=1 /bin/bash -i -c "$1"; }
+# DOTFILES_TEST_BASH: the bash the shell checks start (default /bin/bash, 3.2 on a Mac; a Linux /bin/bash is 5.x).
+TEST_BASH="${DOTFILES_TEST_BASH:-/bin/bash}"
+run_bash() { env -i HOME="$H" TERM=xterm-256color PATH="$BARE" DOTFILES_PERSON=1 "$TEST_BASH" -i -c "$1"; }
 mkdir -p "$H/.local/share/cargo/bin"                                                              # an older Rust home, as some machines have
 mkdir -p "$H/.nvm"; echo 'NVM_COMPLETION_SAW=${#_comps[@]}' >"$H/.nvm/bash_completion"     # stands in for nvm's own completion file
 mkdir -p "$H/.bun"; printf '%s\n' '_made_up_bun() { :; }' 'compdef _made_up_bun bun' >"$H/.bun/_bun"                     # stands in for bun's: it calls compdef, as the real one does
 run_zsh 'print started' >"$T/zsh.out" 2>"$T/zsh.err"
 expect "zsh starts from the made-up home with no error line" 'has "^started$" "$T/zsh.out" && [ ! -s "$T/zsh.err" ]'
 run_bash 'echo started' >"$T/bash.out" 2>"$T/bash.err.all"; grep -v 'no job control in this shell' "$T/bash.err.all" >"$T/bash.err" || true
-expect "bash starts from the made-up home with no error line (bash $(/bin/bash -c 'echo $BASH_VERSION'))" 'has "^started$" "$T/bash.out" && [ ! -s "$T/bash.err" ]'
+expect "bash starts from the made-up home with no error line (bash $("$TEST_BASH" -c 'echo $BASH_VERSION'))" 'has "^started$" "$T/bash.out" && [ ! -s "$T/bash.err" ]'
 expect "each shell found the repository by itself" '[ "$(run_zsh "print -r -- \$DOTFILES" 2>/dev/null)" = "$REPO" ] && [ "$(run_bash "echo \$DOTFILES" 2>/dev/null)" = "$REPO" ]'
 echo 'export FROM_LOCAL=yes' >"$T/local.sh"
 if [ ! -e "$REPO/local.sh" ]; then
