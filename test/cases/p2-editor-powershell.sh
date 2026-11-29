@@ -1,6 +1,6 @@
 # test/cases/p2-editor-powershell.sh: the editor's fixes and the PowerShell setup. Sourced by test/run.sh (bash),
 # which gives it $REPO, $T, expect, pass, fail and has. It reads the repository only.
-CASE_EXPECT=13
+CASE_EXPECT=14
 p2_nvim="$REPO/config/nvim"
 
 # ---- neovim ----
@@ -28,6 +28,24 @@ expect "neovim: neotest runs vitest through its adapter" \
   'grep -rq "marilari88/neotest-vitest" "$p2_nvim/lua/plugins" && grep -rq "\"neotest-vitest\"" "$p2_nvim/lua/plugins"'
 expect "neovim: a new machine's first start installs at the lock's pins: lazy.nvim and LazyVim are cloned at their pins before lazy.nvim's setup, so its first round knows every spec" \
   '(f="$p2_nvim/lua/config/lazy.lua"; s=$(grep -n "require(\"lazy\").setup" "$f" | head -1 | cut -d: -f1); a=$(grep -n "at_pin(\"lazy.nvim\"" "$f" | head -1 | cut -d: -f1); b=$(grep -n "at_pin(\"LazyVim\"" "$f" | head -1 | cut -d: -f1); [ -n "$s" ] && [ -n "$a" ] && [ -n "$b" ] && [ "$a" -lt "$s" ] && [ "$b" -lt "$s" ] && has "lazy-lock\.json" "$f")'
+# The same first start, run: a made-up git first on the PATH writes down each call and makes each folder it is asked
+# to clone (lazy.nvim's with a do-nothing setup), so no network is used. Where neovim is installed.
+p2_fresh="neovim: on a first start, lazy.nvim and LazyVim are each cloned and then checked out at the lock's own commit"
+p2_pin() { grep -F "\"$1\": {" "$p2_nvim/lazy-lock.json" | sed -E 's/.*"commit": "([0-9a-f]+)".*/\1/'; }
+if command -v nvim >/dev/null 2>&1; then
+  p2_nv="$(command -v nvim)"; p2_fx="$T/p2-fresh"; mkdir -p "$p2_fx/bin" "$p2_fx/config"
+  ln -s "$p2_nvim" "$p2_fx/config/nvim"
+  printf '%s\n' '#!/bin/sh' 'printf "%s\n" "$*" >>"$P2_GIT_LOG"' \
+    'if [ "$1" = clone ]; then for last; do :; done; mkdir -p "$last/lua/lazy"; echo "return { setup = function() end }" >"$last/lua/lazy/init.lua"; fi' \
+    'exit 0' >"$p2_fx/bin/git"
+  chmod +x "$p2_fx/bin/git"
+  env -i HOME="$p2_fx" PATH="$p2_fx/bin:$BARE" P2_GIT_LOG="$p2_fx/git.log" XDG_CONFIG_HOME="$p2_fx/config" \
+    XDG_DATA_HOME="$p2_fx/data" XDG_STATE_HOME="$p2_fx/state" XDG_CACHE_HOME="$p2_fx/cache" "$p2_nv" --headless +qa </dev/null >"$p2_fx/out" 2>&1
+  p2_d="$p2_fx/data/nvim/lazy"
+  expect "$p2_fresh" '[ -n "$(p2_pin lazy.nvim)" ] && [ -n "$(p2_pin LazyVim)" ] && ! grep -q -e "--branch" "$p2_fx/git.log" && grep -qxF -e "clone --filter=blob:none https://github.com/folke/lazy.nvim.git $p2_d/lazy.nvim" "$p2_fx/git.log" && grep -qxF -e "-C $p2_d/lazy.nvim checkout --quiet $(p2_pin lazy.nvim)" "$p2_fx/git.log" && grep -qxF -e "clone --filter=blob:none https://github.com/LazyVim/LazyVim.git $p2_d/LazyVim" "$p2_fx/git.log" && grep -qxF -e "-C $p2_d/LazyVim checkout --quiet $(p2_pin LazyVim)" "$p2_fx/git.log"'
+else
+  expect "$p2_fresh (SKIPPED: neovim is not installed here)" true
+fi
 expect "neovim: every plugin the new extras bring is pinned in lazy-lock.json, so a first start changes no tracked file" \
   '(for p2_p in markdown-preview.nvim render-markdown.nvim neotest neotest-vitest neotest-python nvim-nio nvim-dap nvim-dap-ui nvim-dap-virtual-text nvim-dap-python mason-nvim-dap.nvim refactoring.nvim async.nvim; do has "^  \"$p2_p\": \{" "$p2_nvim/lazy-lock.json" || exit 1; done)'
 
