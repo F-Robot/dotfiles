@@ -2,7 +2,7 @@
 # test/run.sh, which gives it expect, has, lnk, snapshot, REPO, T, H and BARE. Every check runs in made-up home
 # folders, with fake package managers where one is called: nothing is installed and nothing is fetched.
 
-CASE_EXPECT=81
+CASE_EXPECT=83
 
 # ---- an --undo that cannot finish keeps its record, says FAILED, ends non-zero; the next --undo finishes it ----
 H8="$T/home8"; mkdir -p "$H8/.config/kitty"; echo old >"$H8/.config/kitty/kitty.conf"; echo "export MINE=1" >"$H8/.zshrc"
@@ -374,3 +374,16 @@ printf '{ "lazy.nvim": { "branch": "main", "commit": "bbbb" } }\n' >"$R25/config
 p5_doc25 "$D25/dirty.out"
 expect "dots doctor says nothing of a plugin lock that is the repository's" '[ -s "$D25/clean.out" ] && ! has "^LOCK " "$D25/clean.out"'
 expect "dots doctor names a plugin lock that differs from the repository's, in one line with the way back (git checkout, then Lazy! restore), and changes nothing" '[ "$(grep -c "^LOCK " "$D25/dirty.out")" = 1 ] && has "^LOCK   config/nvim/lazy-lock.json differs from the repository.s" "$D25/dirty.out" && has "git -C $R25 checkout -- config/nvim/lazy-lock.json, then nvim --headless \"\\+Lazy! restore\" \\+qa" "$D25/dirty.out" && cmp -s "$R25/config/nvim/lazy-lock.json" "$D25/changed.json" && [ -n "$(p5_git25 status --porcelain -- config/nvim/lazy-lock.json)" ]'
+
+# ---- dots doctor's TWICE line leaves out a later copy that is the system's own (under /usr/bin or /bin: macOS's
+# python3 and git), which no person can or should remove; a system copy that answers FIRST is still named ----
+D27="$T/twice27"; mkdir -p "$D27/prefix/bin" "$D27/hand" "$D27/home"
+printf '#!/bin/sh\n' >"$D27/prefix/bin/python3"; printf '#!/bin/sh\n' >"$D27/hand/python3"; chmod +x "$D27/prefix/bin/python3" "$D27/hand/python3"
+p5_doc27() { env -i HOME="$D27/home" PATH="$1" HOMEBREW_PREFIX="$D27/prefix" DOTS_OS=macos /bin/bash "$REPO/bin/dots" doctor >"$2" 2>&1; }
+p5_twice="dots doctor's TWICE line leaves out a later copy that is the system's own (/usr/bin/python3) and names the others"
+p5_twice1="dots doctor's TWICE line still names a system copy that answers first, before the one it hides"
+if [ -x /usr/bin/python3 ]; then p5_twice_run=run
+  p5_doc27 "$D27/prefix/bin:$BARE" "$D27/brew-first.out"; p5_doc27 "$D27/hand:$D27/prefix/bin:$BARE" "$D27/hand-first.out"; p5_doc27 "$BARE:$D27/prefix/bin" "$D27/system-first.out"
+else p5_twice="$p5_twice (SKIPPED: no /usr/bin/python3 here)"; p5_twice1="$p5_twice1 (SKIPPED: no /usr/bin/python3 here)"; p5_twice_run=skip; fi
+expect "$p5_twice" '[ "$p5_twice_run" = skip ] || { [ -s "$D27/brew-first.out" ] && ! has "^TWICE  python3" "$D27/brew-first.out" && has "^TWICE  python3 is on the PATH more than once: $D27/hand/python3 $D27/prefix/bin/python3$" "$D27/hand-first.out"; }'
+expect "$p5_twice1" '[ "$p5_twice_run" = skip ] || has "^TWICE  python3 is on the PATH more than once: /usr/bin/python3 $D27/prefix/bin/python3$" "$D27/system-first.out"'
