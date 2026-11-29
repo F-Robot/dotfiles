@@ -1,6 +1,6 @@
 # test/cases/p2-editor-powershell.sh: the editor's fixes and the PowerShell setup. Sourced by test/run.sh (bash),
 # which gives it $REPO, $T, expect, pass, fail and has. It reads the repository only.
-CASE_EXPECT=12
+CASE_EXPECT=13
 p2_nvim="$REPO/config/nvim"
 
 # ---- neovim ----
@@ -26,6 +26,8 @@ expect "neovim: the refactoring extra loads on neovim 0.12 and later (it needs 0
   '! has "extras\.editor\.refactoring" "$p2_nvim/lazyvim.json" && has "has\(\"nvim-0\.12\"\) == 1 and \{ import = \"lazyvim\.plugins\.extras\.editor\.refactoring\" \}" "$p2_nvim/lua/config/lazy.lua" && has "\"ThePrimeagen/refactoring\.nvim\", enabled = false" "$p2_nvim/lua/config/lazy.lua" && has "\"lewis6991/async\.nvim\", enabled = false" "$p2_nvim/lua/config/lazy.lua"'
 expect "neovim: neotest runs vitest through its adapter" \
   'grep -rq "marilari88/neotest-vitest" "$p2_nvim/lua/plugins" && grep -rq "\"neotest-vitest\"" "$p2_nvim/lua/plugins"'
+expect "neovim: a new machine's first start installs at the lock's pins: lazy.nvim and LazyVim are cloned at their pins before lazy.nvim's setup, so its first round knows every spec" \
+  '(f="$p2_nvim/lua/config/lazy.lua"; s=$(grep -n "require(\"lazy\").setup" "$f" | head -1 | cut -d: -f1); a=$(grep -n "at_pin(\"lazy.nvim\"" "$f" | head -1 | cut -d: -f1); b=$(grep -n "at_pin(\"LazyVim\"" "$f" | head -1 | cut -d: -f1); [ -n "$s" ] && [ -n "$a" ] && [ -n "$b" ] && [ "$a" -lt "$s" ] && [ "$b" -lt "$s" ] && has "lazy-lock\.json" "$f")'
 expect "neovim: every plugin the new extras bring is pinned in lazy-lock.json, so a first start changes no tracked file" \
   '(for p2_p in markdown-preview.nvim render-markdown.nvim neotest neotest-vitest neotest-python nvim-nio nvim-dap nvim-dap-ui nvim-dap-virtual-text nvim-dap-python mason-nvim-dap.nvim refactoring.nvim async.nvim; do has "^  \"$p2_p\": \{" "$p2_nvim/lazy-lock.json" || exit 1; done)'
 
