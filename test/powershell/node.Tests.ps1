@@ -65,22 +65,28 @@ Describe 'a .nvmrc chooses the node (macOS and Linux)' -Skip:($IsWindows) {
     $r.Result.NvmBin | Should -Be (Bin 'v26.0.0')
   }
 
-  It "a .nvmrc of 24 (with a comment): the NEWEST installed 24, first on the PATH and the default's folder gone" {
+  It "a .nvmrc of 24 (with a comment): the NEWEST installed 24 first on the PATH, and the default's folder last" {
     $r = Invoke-Node (Join-Path $P 'app')
-    $r.Result.Nodes | Should -Be @(Bin 'v24.11.1')
+    $r.Result.Nodes | Should -Be @((Bin 'v24.11.1'), (Bin 'v26.0.0'))
     $r.Result.NvmBin | Should -Be (Bin 'v24.11.1')
   }
 
+  It "there the default's folder is the PATH's LAST, so a command installed with the default is found and shadows no other" {
+    $then = 'Write-Output ("last " + @($env:PATH -split [regex]::Escape([string][System.IO.Path]::PathSeparator))[-1])'
+    $r = Invoke-Node (Join-Path $P 'app') -Then $then
+    $r.Other | Should -Be ('last ' + (Bin 'v26.0.0'))
+  }
+
   It 'a folder below it is ruled by the same .nvmrc' {
-    (Invoke-Node ([System.IO.Path]::Combine($P, 'app', 'src'))).Result.Nodes | Should -Be @(Bin 'v24.11.1')
+    (Invoke-Node ([System.IO.Path]::Combine($P, 'app', 'src'))).Result.Nodes | Should -Be @((Bin 'v24.11.1'), (Bin 'v26.0.0'))
   }
 
   It 'lts/* goes through the aliases nvm keeps (alias/lts/* is lts/x, alias/lts/x is v24.1)' {
-    (Invoke-Node (Join-Path $P 'lts')).Result.Nodes | Should -Be @(Bin 'v24.1.0')
+    (Invoke-Node (Join-Path $P 'lts')).Result.Nodes | Should -Be @((Bin 'v24.1.0'), (Bin 'v26.0.0'))
   }
 
   It 'a key=value line and comments beside the version are skipped, as nvm skips them' {
-    (Invoke-Node (Join-Path $P 'keyed')).Result.Nodes | Should -Be @(Bin 'v24.1.0')
+    (Invoke-Node (Join-Path $P 'keyed')).Result.Nodes | Should -Be @((Bin 'v24.1.0'), (Bin 'v26.0.0'))
   }
 
   It 'an invalid .nvmrc (two versions) changes nothing: the default' {
@@ -121,7 +127,7 @@ Describe 'a .nvmrc chooses the node (macOS and Linux)' -Skip:($IsWindows) {
     $r.Result.Nodes | Should -BeNullOrEmpty
   }
 
-  It "in a person's shell, each change of folder chooses again, and the PATH never holds two node folders" {
+  It "in a person's shell, each change of folder chooses again, and no stale node folder stays on the PATH" {
     $then = 'Set-Location -LiteralPath ''' + (Join-Path $P 'app') + '''; $global:a = $env:NVM_BIN; Set-Location -LiteralPath ''' + (Join-Path $P 'other') + ''''
     $r = Invoke-Node (Join-Path $P 'lts') -Person -Then ($then + '; Write-Output "was $global:a"')
     $r.Other | Should -Match ([regex]::Escape('was ' + (Bin 'v24.11.1')))

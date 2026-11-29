@@ -20,7 +20,7 @@ fi
 # the same checks run under it on a Mac too.
 TB="${DOTFILES_TEST_BASH:-/bin/bash}"
 
-CASE_EXPECT=68
+CASE_EXPECT=71
 
 # ---- the made-up home and its tools ----
 SH="$T/home-shells"; SB="$SH/fakebin"
@@ -208,14 +208,14 @@ l_env() { env -i HOME="$SH" TERM=xterm-256color PATH="$FP" DOTFILES_NO_BREW=1 ZD
 expect "L: an agent's zsh and bash (no terminal) keep no alias from local.sh (zsh: no suffix alias either), and keep its exports" '[ "$(l_env zsh -i -c "alias | grep -c .; alias -s | grep -c .; print -r -- \$FROM_LOCAL_SH")" = "0 0 yes " ] && [ "$(l_env "$TB" --rcfile "$LC/shell/bash/bashrc" -i -c "alias | grep -c .; echo \$FROM_LOCAL_SH")" = "0 yes " ]'
 expect "L: a person's zsh and bash keep local.sh's alias (zsh: and its suffix alias)" '[ "$(l_env DOTFILES_PERSON=1 zsh -i -c "alias fromlocal; alias -s txt")" = "fromlocal='"'"'echo local'"'"' txt=cat " ] && [ "$(l_env DOTFILES_PERSON=1 "$TB" --rcfile "$LC/shell/bash/bashrc" -i -c "alias fromlocal")" = "alias fromlocal='"'"'echo local'"'"' " ]'
 
-# ---- N: one node folder on the PATH, whatever nvm itself or a parent shell left there ----
+# ---- N: the chosen node first, and no stale node folder, whatever nvm itself or a parent shell left there ----
 # `nvm install` and `nvm use` put their own node folder on the PATH; a shell started from another inherits its. When a
 # shell places the folder's node (at its start, and after each change of folder in a person's shell), every other
-# node folder of nvm's leaves the PATH, so exactly one stands.
-n_left_zsh() { p_zsh 'PATH="$HOME/.nvm/versions/node/v24.9.0/bin:$PATH:$HOME/.nvm/versions/node/v24.12.0/bin"; cd "$HOME/app"; print -rl -- $path | grep -c "/.nvm/versions/node/"; node' 2>/dev/null | tr '\n' ' '; }
-n_left_bash() { p_bash 'PATH="$HOME/.nvm/versions/node/v24.9.0/bin:$PATH:$HOME/.nvm/versions/node/v24.12.0/bin"; cd "$HOME/app"; _dots_node_hook; printf "%s\n" "$PATH" | tr ":" "\n" | grep -c "/.nvm/versions/node/"; node' 2>/dev/null | tr '\n' ' '; }
+# node folder of nvm's leaves the PATH: only the chosen one stands, and the default's behind everything (D below).
+n_left_zsh() { p_zsh 'PATH="$HOME/.nvm/versions/node/v24.9.0/bin:$PATH:$HOME/.nvm/versions/node/v24.12.0/bin"; cd "$HOME/app"; print -rl -- $path | grep "/.nvm/versions/node/" | sed "s#.*/node/##; s#/bin##" | tr "\n" ","; node' 2>/dev/null | tr '\n' ' '; }
+n_left_bash() { p_bash 'PATH="$HOME/.nvm/versions/node/v24.9.0/bin:$PATH:$HOME/.nvm/versions/node/v24.12.0/bin"; cd "$HOME/app"; _dots_node_hook; printf "%s\n" "$PATH" | tr ":" "\n" | grep "/.nvm/versions/node/" | sed "s#.*/node/##; s#/bin##" | tr "\n" ","; node' 2>/dev/null | tr '\n' ' '; }
 n_child() { env -i HOME="$SH" PATH="$SH/.nvm/versions/node/v24.9.0/bin:$FP:$SH/.nvm/versions/node/v24.12.0/bin" ZDOTDIR="$SH/zdot" DOTFILES_NO_BREW=1 zsh -c 'print -rl -- $path | grep -c "/.nvm/versions/node/"; node' 2>/dev/null | tr '\n' ' '; }
-expect "N: entering a .nvmrc folder leaves ONE node folder on the PATH, whatever an earlier nvm use put there (zsh and bash)" '[ "$(n_left_zsh)" = "1 v24.12.0 " ] && [ "$(n_left_bash)" = "1 v24.12.0 " ]'
+expect "N: entering a .nvmrc folder leaves its node first and the default's folder last, and no other node folder, whatever an earlier nvm use put there (zsh and bash)" '[ "$(n_left_zsh)" = "v24.12.0,v26.0.0,v24.12.0 " ] && [ "$(n_left_bash)" = "v24.12.0,v26.0.0,v24.12.0 " ]'
 expect "N: a shell started with node folders in its PATH (a parent's, nvm's) keeps ONE: its own folder's choice" '[ "$(n_child)" = "1 v26.0.0 " ]'
 
 # nvm's node stays FIRST. An interactive zsh places it in its first file; the PATH file, read after, puts other
@@ -225,6 +225,26 @@ printf '#!/bin/sh\necho v0.0.0-elsewhere\n' >"$SH/.cargo/bin/node"; chmod +x "$S
 n_first() { in_dir "$SH/app" env -i HOME="$SH" TERM=xterm PATH="$FP" DOTFILES_NO_BREW=1 ZDOTDIR="$SH/zdot" zsh -i -c node 2>/dev/null; p_zsh node 2>/dev/null; a_bash node 2>/dev/null; p_bash node 2>/dev/null; }
 expect "N: a node in a folder the PATH file puts in front does not answer in place of nvm's (an agent's zsh in a .nvmrc folder, a person's zsh, both bashes)" '[ "$(n_first | tr "\n" " ")" = "v24.12.0 v26.0.0 v26.0.0 v26.0.0 " ]'
 rm -f "$SH/.cargo/bin/node"
+
+# ---- D: a command installed with the default node is found where a .nvmrc picks another node ----
+# A command installed globally under nvm's default (deps' npm rows: the hosting service's CLI and the rest) lives in
+# the default's bin folder. In a folder whose .nvmrc picks another node, that node comes first and the default's
+# folder stays LAST on the PATH: node, npm and npx are the folder's, and a command only the default has is found.
+D_TOOL="$N26/dots-default-tool"
+printf '#!/bin/sh\necho from-the-default\n' >"$D_TOOL"; chmod +x "$D_TOOL"
+d_all() {
+  in_dir "$SH/app" env -i HOME="$SH" PATH="$FP" DOTFILES_NO_BREW=1 ZDOTDIR="$SH/zdot" zsh -c 'node; dots-default-tool' 2>/dev/null
+  in_dir "$SH/app" env -i HOME="$SH" TERM=xterm PATH="$FP" DOTFILES_NO_BREW=1 ZDOTDIR="$SH/zdot" zsh -i -c 'node; dots-default-tool' 2>/dev/null
+  in_dir "$SH/app" env -i HOME="$SH" PATH="$FP" "$TB" -c ". \"$REPO/shell/bash/bashrc\"; node; dots-default-tool" 2>/dev/null
+  p_zsh 'cd "$HOME/app"; node; dots-default-tool' 2>/dev/null
+  p_bash 'cd "$HOME/app"; _dots_node_hook; node; dots-default-tool' 2>/dev/null
+}
+expect "D: in a .nvmrc folder that picks another node, a command installed with the default is found, behind the folder's node (a zsh script, an agent's zsh, a bash script, a person's zsh and bash)" '[ "$(d_all | tr "\n" " ")" = "v24.12.0 from-the-default v24.12.0 from-the-default v24.12.0 from-the-default v24.12.0 from-the-default v24.12.0 from-the-default " ]'
+d_last() { p_zsh 'cd "$HOME/app"; print -r -- ${path[-1]:h:t}' 2>/dev/null; p_bash 'cd "$HOME/app"; _dots_node_hook; d="${PATH##*:}"; d="${d%/bin}"; printf "%s\n" "${d##*/}"' 2>/dev/null; }
+expect "D: there the default's folder is the PATH's LAST, so it shadows no other folder's command (zsh and bash)" '[ "$(d_last | tr "\n" " ")" = "v26.0.0 v26.0.0 " ]'
+d_back() { p_zsh 'cd "$HOME/app"; cd "$HOME"; print -rl -- $path | grep -c "/.nvm/versions/node/"; node; dots-default-tool' 2>/dev/null | tr '\n' ' '; }
+expect "D: back in a folder with no .nvmrc, the default is the one node folder again, first, and the command still runs" '[ "$(d_back)" = "1 v26.0.0 from-the-default " ]'
+rm -f "$D_TOOL"
 
 # ---- Z: a zsh that runs a script, or one command (a scheduled job, an ssh command) ----
 # It reads zsh's first file only. That file gives it what bash's root file gives a script: the environment, the
