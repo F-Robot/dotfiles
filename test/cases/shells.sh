@@ -20,7 +20,7 @@ fi
 # the same checks run under it on a Mac too.
 TB="${DOTFILES_TEST_BASH:-/bin/bash}"
 
-CASE_EXPECT=64
+CASE_EXPECT=68
 
 # ---- the made-up home and its tools ----
 SH="$T/home-shells"; SB="$SH/fakebin"
@@ -225,6 +225,19 @@ printf '#!/bin/sh\necho v0.0.0-elsewhere\n' >"$SH/.cargo/bin/node"; chmod +x "$S
 n_first() { in_dir "$SH/app" env -i HOME="$SH" TERM=xterm PATH="$FP" DOTFILES_NO_BREW=1 ZDOTDIR="$SH/zdot" zsh -i -c node 2>/dev/null; p_zsh node 2>/dev/null; a_bash node 2>/dev/null; p_bash node 2>/dev/null; }
 expect "N: a node in a folder the PATH file puts in front does not answer in place of nvm's (an agent's zsh in a .nvmrc folder, a person's zsh, both bashes)" '[ "$(n_first | tr "\n" " ")" = "v24.12.0 v26.0.0 v26.0.0 v26.0.0 " ]'
 rm -f "$SH/.cargo/bin/node"
+
+# ---- Z: a zsh that runs a script, or one command (a scheduled job, an ssh command) ----
+# It reads zsh's first file only. That file gives it what bash's root file gives a script: the environment, the
+# PATH (the home's own bin folder, cargo's, Homebrew's) and node; and, in zsh, node follows the script as it changes
+# folder, so a command that goes into a .nvmrc folder does not run the node of the folder it started in.
+mkdir -p "$SH/.local/bin"; printf '#!/bin/sh\necho local-tool\n' >"$SH/.local/bin/mytool"; chmod +x "$SH/.local/bin/mytool"
+z_cmd() { env -i HOME="$SH" PATH="$FP" DOTFILES_NO_BREW=1 ZDOTDIR="$SH/zdot" zsh -c "$1" 2>&1 | tr '\n' ' '; }
+printf 'mytool\nprint -r -- "$EDITOR"\n' >"$SH/run-tool.zsh"
+expect "Z: a zsh command and a zsh script find a tool in the home's own bin folder and have the environment" '[ "$(z_cmd "mytool; print -r -- \$EDITOR")" = "local-tool nvim " ] && [ "$(env -i HOME="$SH" PATH="$FP" DOTFILES_NO_BREW=1 ZDOTDIR="$SH/zdot" zsh "$SH/run-tool.zsh" 2>&1 | tr "\n" " ")" = "local-tool nvim " ]'
+expect "Z: such a zsh still has no alias, no person's option and none of a person's exports" '[ "$(z_cmd "alias | grep -cvE \"^(run-help|which-command)=\"; [[ -o noclobber ]] && print on || print off; print -r -- \${MANPAGER:-none}")" = "0 off none " ]'
+expect "Z: a zsh command that changes folder runs the node of the folder it is in (into a .nvmrc folder: 24; out again: the default)" '[ "$(z_cmd "node; cd \"\$HOME/app\"; node; cd \"\$HOME\"; node")" = "v26.0.0 v24.12.0 v26.0.0 " ]'
+expect "Z: no folder stands twice in such a zsh's PATH, even when it is started from another" '[ "$(z_cmd "zsh -c \"print -rl -- \\\$path\" | sort | uniq -d | grep -c .")" = "0 " ]'
+rm -f "$SH/.local/bin/mytool" "$SH/run-tool.zsh"
 
 # ---- C: a tool's cached start code follows the tool: moved, or replaced, whatever the file's date ----
 # The made-up zoxide's start code names the file that made it, as starship's real one does (its init holds its own
