@@ -20,7 +20,7 @@ fi
 # the same checks run under it on a Mac too.
 TB="${DOTFILES_TEST_BASH:-/bin/bash}"
 
-CASE_EXPECT=71
+CASE_EXPECT=72
 
 # ---- the made-up home and its tools ----
 SH="$T/home-shells"; SB="$SH/fakebin"
@@ -244,6 +244,11 @@ d_last() { p_zsh 'cd "$HOME/app"; print -r -- ${path[-1]:h:t}' 2>/dev/null; p_ba
 expect "D: there the default's folder is the PATH's LAST, so it shadows no other folder's command (zsh and bash)" '[ "$(d_last | tr "\n" " ")" = "v26.0.0 v26.0.0 " ]'
 d_back() { p_zsh 'cd "$HOME/app"; cd "$HOME"; print -rl -- $path | grep -c "/.nvm/versions/node/"; node; dots-default-tool' 2>/dev/null | tr '\n' ' '; }
 expect "D: back in a folder with no .nvmrc, the default is the one node folder again, first, and the command still runs" '[ "$(d_back)" = "1 v26.0.0 from-the-default " ]'
+# A .nvmrc that names the default's own version picks the default: one node folder, never the same one twice. A
+# person's zsh globs with MARK_DIRS (options.zsh), so a folder found by a glob must lose its trailing slash first.
+mkdir -p "$SH/app26"; echo 26 >"$SH/app26/.nvmrc"
+d_same() { p_zsh 'cd "$HOME/app26"; print -rl -- $path | grep "/.nvm/versions/node/" | sed "s#.*/node/##" | tr "\n" ","' 2>/dev/null; p_bash 'cd "$HOME/app26"; _dots_node_hook; printf "%s\n" "$PATH" | tr ":" "\n" | grep "/.nvm/versions/node/" | sed "s#.*/node/##" | tr "\n" ","' 2>/dev/null; }
+expect "D: a .nvmrc naming the default's version leaves ONE node folder, written once and plainly (zsh, whose globs mark folders, and bash)" '[ "$(d_same)" = "v26.0.0/bin,v26.0.0/bin," ]'
 rm -f "$D_TOOL"
 
 # ---- Z: a zsh that runs a script, or one command (a scheduled job, an ssh command) ----
