@@ -348,7 +348,7 @@ printf '#!/bin/sh\n' >"$D23/both/prefix/bin/probe"; printf '#!/bin/sh\n' >"$D23/
 chmod +x "$D23/both/prefix/bin/probe" "$D23/both/home/.local/bin/probe"
 printf 'probe\twork\tprobe\tbrew:probe\tapt:probe\tscoop:probe\t-\trequired\ta test row\n' >"$D23/both.tsv"
 env -i HOME="$D23/both/home" PATH="$D23/both/prefix/bin:$BARE" HOMEBREW_PREFIX="$D23/both/prefix" DEPS_TEST=1 DEPS_NO_BREW=1 DEPS_LIST="$D23/both.tsv" zsh "$REPO/deps/dependencies-macos.zsh" --check >"$D23/both.out" 2>&1
-expect "a tool in both ~/.local/bin and Homebrew's folder is Homebrew's copy: ~/.local/bin is added at the end of the PATH" 'has "^ok        probe .*(brew)" "$D23/both.out" && ! has "by-hand" "$D23/both.out"'
+expect "a tool in both ~/.local/bin and Homebrew's folder is Homebrew's copy: ~/.local/bin is added at the end of the PATH" 'has "^ok        probe .*\(brew\)$" "$D23/both.out" && ! has "by-hand" "$D23/both.out"'
 # ---- the SQL Server driver needs a person at a terminal: with none, the summary says so, not "NOT installed" ----
 printf 'sql server driver\twork\todbc:No Such Driver 99\tspecial:msodbcsql\tspecial:msodbcsql\twinget:Microsoft.msodbcsql.18\t-\trequired\ta test row\n' >"$D23/driver.tsv"
 env -i HOME="$D23/home" PATH="$D23/fake:$BARE" DEPS_TEST=1 DEPS_NO_BREW=1 DEPS_LIST="$D23/driver.tsv" DEPS_TTY="$D23/no-terminal-here/tty" zsh "$REPO/deps/dependencies-macos.zsh" >"$D23/drv-mac.out" 2>&1
