@@ -1,6 +1,6 @@
 # test/cases/audit.sh: the audit's checks (sourced by test/run.sh, section 8). Each one is red until its fix lands.
 # Made-up homes under $T only. The names a check must never find are built from pieces, so this file names none.
-CASE_EXPECT=11
+CASE_EXPECT=12
 
 A="$T/audit"; mkdir -p "$A"
 # Stand-ins for the tools some aliases need, so an alias that would be made on a full machine is made here too.
@@ -120,3 +120,11 @@ expect "the dead files are gone: kitty's scrollback.config, neovim's lualine.lua
 LG="$REPO/config/lazygit/config.yml"
 expect "lazygit's file holds the keys lazygit writes (git.diffRenderers with command:, no pagers: nor pager:), so its first run rewrites nothing" \
   'grep -qE "^[[:space:]]+diffRenderers:" "$LG" && grep -qE "^[[:space:]]+(- )?command:[[:space:]]*delta" "$LG" && ! grep -qE "^[[:space:]]+pagers:" "$LG" && ! grep -qE "^[[:space:]]+(- )?pager:" "$LG"'
+
+# 12. The hosted Linux runner's sed is GNU's, which reads macOS's `sed -i ''` as an empty script followed by the edit as
+#     a file name: the edit never happens there, and a check that needs it fails only on Linux. An in-place edit is
+#     written portably: a new file from sed's output, or perl -pi. (This file names the form to find it, so it is left
+#     out of the search.)
+BSDSED="$(git -C "$REPO" grep -n -E "sed -i (''|\"\")" 2>/dev/null | grep -v '^test/cases/audit\.sh:' | head -3 | tr '\n' ' ')"
+expect "no tracked file edits in place with macOS's sed -i '' (GNU sed on the hosted Linux runner reads it as a file name) (${BSDSED:-none})" \
+  '[ -z "$BSDSED" ]'
