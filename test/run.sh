@@ -28,7 +28,24 @@ H="$T/home"; mkdir -p "$H"
 ok=0; bad=0
 pass() { ok=$((ok+1)); echo "TEST OK   $*"; }
 fail() { bad=$((bad+1)); echo "TEST FAIL $*"; }
-expect() { if eval "$2"; then pass "$1"; else fail "$1"; fi; }
+# why <check>: after a red, what it read: the check itself, and the last lines of each file under this run's folder
+# ($T) that it names (four at most). A hosted run's log then says why a check failed, not only which.
+why() {
+  local w f shown=0
+  printf '          the check: %s\n' "$(printf '%s' "$1" | tr '\n' ' ' | cut -c1-400)"
+  while IFS= read -r w; do
+    [ -n "$w" ] || continue
+    f="$(eval "printf '%s' \"$w\"" 2>/dev/null)" || continue
+    case "$f" in "$T"/*) ;; *) continue ;; esac
+    [ -f "$f" ] || continue
+    shown=$((shown+1)); [ "$shown" -le 4 ] || break
+    printf '          %s, its last lines:\n' "${f#"$T"/}"
+    tail -n 12 "$f" | cut -c1-300 | sed 's/^/          | /'
+  done <<WHY_FILES
+$(printf '%s\n' "$1" | grep -oE '\$[A-Za-z_][A-Za-z0-9_]*/[^" '"'"';)|&<>]+' | sort -u)
+WHY_FILES
+}
+expect() { if eval "$2"; then pass "$1"; else fail "$1"; why "$2"; fi; }
 has() { grep -qE -- "$1" "$2"; }
 BARE=/usr/bin:/bin:/usr/sbin:/sbin
 files() { git -C "$REPO" ls-files -co --exclude-standard; }      # what git tracks AND what it would add (untracked, not ignored)
