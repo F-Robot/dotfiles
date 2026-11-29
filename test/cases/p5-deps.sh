@@ -2,7 +2,7 @@
 # test/run.sh, which gives it expect, has, lnk, snapshot, REPO, T, H and BARE. Every check runs in made-up home
 # folders, with fake package managers where one is called: nothing is installed and nothing is fetched.
 
-CASE_EXPECT=80
+CASE_EXPECT=81
 
 # ---- an --undo that cannot finish keeps its record, says FAILED, ends non-zero; the next --undo finishes it ----
 H8="$T/home8"; mkdir -p "$H8/.config/kitty"; echo old >"$H8/.config/kitty/kitty.conf"; echo "export MINE=1" >"$H8/.zshrc"
@@ -145,6 +145,16 @@ DEPS_TEST=1 DEPS_LIST="$T/p5-list-test.tsv" zsh "$REPO/deps/dependencies-macos.z
 DEPS_TEST=1 DEPS_LIST="$T/p5-list-test.tsv" /bin/bash "$REPO/deps/dependencies-debian.bash" --check >"$T/p5-miss-deb.out" 2>&1; p5_m2=$?
 expect "a missing required row is named by both and makes --check fail; an optional one does not count" '[ "$p5_m1" = 1 ] && [ "$p5_m2" = 1 ] && has "^MISSING   made-up tool  \(brew:no-such\)" "$T/p5-miss-mac.out" && has "^MISSING   made-up tool  \(apt:no-such\)" "$T/p5-miss-deb.out" && has "1 missing, 2 optional" "$T/p5-miss-mac.out" && has "1 missing, 2 optional" "$T/p5-miss-deb.out"'
 expect "a python module is looked for by importing it, in both POSIX scripts" 'has "^ok        made-up module$" "$T/p5-miss-mac.out" && has "^ok        made-up module$" "$T/p5-miss-deb.out" && has "^optional  made-up lost module" "$T/p5-miss-mac.out" && has "^optional  made-up lost module" "$T/p5-miss-deb.out"'
+# ---- the tests run the macOS script on Linux too, where /usr/bin/python3 is a real python and there is no
+# xcode-select: Apple's doors to its command line tools are a macOS thing (a uname that says Linux, an xcode-select
+# that fails); run where /usr/bin/python3 itself runs (not macOS, or Apple's tools installed) ----
+D26="$T/door26"; mkdir -p "$D26/fake" "$D26/home"
+printf '#!/bin/sh\necho Linux\n' >"$D26/fake/uname"; printf '#!/bin/sh\nexit 2\n' >"$D26/fake/xcode-select"; chmod +x "$D26/fake/uname" "$D26/fake/xcode-select"
+printf 'made-up module\tshell\tpy:sys\tbrew:no-such\tapt:no-such\twinget:No.Such\t-\trequired\ta test row\n' >"$D26/list.tsv"
+p5_door="on a system that is not macOS, the macOS script takes /usr/bin/python3 for a python, not for Apple's door (the hosted Linux run)"
+if [ ! -x /usr/bin/python3 ] || { [ "$(uname -s)" = Darwin ] && ! xcode-select -p >/dev/null 2>&1; }; then p5_door="$p5_door (SKIPPED: /usr/bin/python3 does not run here)"; p5_door_run=skip
+else p5_door_run=run; env -i HOME="$D26/home" PATH="$D26/fake:$BARE" DEPS_TEST=1 DEPS_NO_BREW=1 DEPS_LIST="$D26/list.tsv" zsh "$REPO/deps/dependencies-macos.zsh" --check >"$D26/mac.out" 2>&1; fi
+expect "$p5_door" '[ "$p5_door_run" = skip ] || has "^ok        made-up module$" "$D26/mac.out"'
 DEPS_TEST=1 DEPS_LIST="$T/p5-list-test.tsv" zsh "$REPO/deps/dependencies-macos.zsh" --check --only editor >"$T/p5-only.out" 2>&1; p5_m3=$?
 expect "--only keeps to the groups named" '[ "$p5_m3" = 0 ] && ! has "made-up tool" "$T/p5-only.out" && has "optional  made-up extra" "$T/p5-only.out"'
 
