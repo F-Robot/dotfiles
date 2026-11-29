@@ -259,6 +259,11 @@ ROWS
     nvim --headless "+checkhealth" "+w! $f" +qa >/dev/null 2>&1
     if [ -s "$f" ]; then say "health  the editor: $(grep -c 'WARNING' "$f") warning(s), $(grep -c 'ERROR' "$f") error(s); the whole report: $f"; fi
   fi
+  # The editor's plugin pins: a lock that differs from the repository's (a new machine's first start may rewrite
+  # it) is said, with the way back. doctor changes nothing itself; one moved on purpose is committed instead.
+  if have git && [ -n "$(git -C "$REPO" status --porcelain -- config/nvim/lazy-lock.json 2>/dev/null)" ]; then
+    say "LOCK   config/nvim/lazy-lock.json differs from the repository's: the editor's plugins left their pins. The way back: git -C $REPO checkout -- config/nvim/lazy-lock.json, then nvim --headless \"+Lazy! restore\" +qa (moved on purpose by dots update --plugins: commit it instead)"
+  fi
   if [ "$full" = --full ]; then step "the repository's tests" bash "$REPO/test/run.sh"; fi
   finish
 }
