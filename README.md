@@ -76,7 +76,9 @@ first time `nvm` is typed.
   alike; bash does so at its next prompt, so a bash SCRIPT keeps the node of the folder it started in (start it in
   the folder, or run `nvm use` after the `cd`). A version that is not installed changes
   nothing and says one line in a person's shell (`dotfiles: node 22 (…/.nvmrc) is not installed: nvm install 22`),
-  nothing in an agent's.
+  nothing in an agent's. Where a `.nvmrc` picks another node, the default's folder stays LAST on the PATH: `node`,
+  `npm` and `npx` are the folder's, and a command installed globally with the default (the npm rows of
+  `deps/list.tsv`) is still found.
 - Two nodes are pinned in `deps/list.tsv`: the active long-term line (26) as the default, and the newest of the 24
   line beside it, never the default, for projects whose `.nvmrc` names 24. `dots update` installs a pinned node that
   is missing.

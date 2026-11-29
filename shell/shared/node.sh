@@ -15,6 +15,9 @@
 #    not installed changes nothing and says one line in a person's shell, nothing in any other.
 # 3. FIRST ON THE PATH. Read a second time (zsh's two files both read it, each after the PATH file), it puts nvm's node
 #    folder first again, so a node in Homebrew's or cargo's folder never answers in its place.
+# 4. THE DEFAULT'S FOLDER LAST. Where a .nvmrc picks another node, the default's bin folder stays at the END of the
+#    PATH: node, npm and npx are the folder's, and a command installed globally under the default (the npm rows of
+#    the dependency list) is still found. No other node folder of nvm's stays on the PATH.
 # bun's folder goes on the PATH here too.
 
 # _dots_path_out <folder>: take a folder out of the PATH, wherever and however often it is there.
@@ -45,6 +48,17 @@ _dots_path_out_nodes() {
   unset _pn_rest _pn_new _pn_dir
 }
 
+# _dots_node_place <bin>: <bin> first on the PATH and every other node folder of nvm's out, but the default's, which
+# goes LAST when <bin> is another node (4 above).
+_dots_node_place() {
+  _dots_path_out_nodes
+  PATH="$1${PATH:+:$PATH}"
+  if [ -n "${_DOTS_NODE_DEFAULT_BIN:-}" ] && [ "$_DOTS_NODE_DEFAULT_BIN" != "$1" ]; then
+    PATH="$PATH:$_DOTS_NODE_DEFAULT_BIN"
+  fi
+  export PATH
+}
+
 # _dots_node_resolve <version>: the bin folder of the newest INSTALLED node that matches, or nothing.
 _dots_node_resolve() {
   [ -n "${ZSH_VERSION:-}" ] && setopt localoptions nullglob
@@ -69,6 +83,7 @@ _dots_node_resolve() {
   _nr_best=
   _nr_bm=-1; _nr_bn=-1; _nr_bp=-1
   for _nr_dir in "$NVM_DIR"/versions/node/v*; do
+    _nr_dir="${_nr_dir%/}"              # a person's zsh globs with MARK_DIRS: no slash after the folder's name
     [ -x "$_nr_dir/bin/node" ] || continue
     _nr_v="${_nr_dir##*/v}"
     if [ -n "$_nr_want" ]; then
@@ -123,8 +138,7 @@ _dots_node_follow() {
   fi
   if [ "$_nf_bin" != "${_DOTS_NODE_BIN:-}" ]; then
     if [ -n "$_nf_bin" ]; then
-      _dots_path_out_nodes                # every node folder of nvm's out first: exactly one stands
-      PATH="$_nf_bin${PATH:+:$PATH}"
+      _dots_node_place "$_nf_bin"         # the chosen first, no stale node folder, the default's last
       export NVM_BIN="$_nf_bin"
     elif [ -n "${_DOTS_NODE_BIN:-}" ]; then
       _dots_path_out "$_DOTS_NODE_BIN"
@@ -212,8 +226,7 @@ if [ -z "${_DOTS_NODE_READ:-}" ]; then
   fi
 elif [ -n "${_DOTS_NODE_BIN:-}" ]; then
   # Read again (zsh's interactive file reads this one a second time, AFTER the PATH file put other folders in
-  # front: Homebrew's, cargo's). A node of theirs must not answer in place of the folder's choice: nvm's node first.
-  _dots_path_out_nodes
-  PATH="$_DOTS_NODE_BIN${PATH:+:$PATH}"
-  export PATH
+  # front: Homebrew's, cargo's). A node of theirs must not answer in place of the folder's choice: nvm's node first,
+  # and the default's folder last again.
+  _dots_node_place "$_DOTS_NODE_BIN"
 fi

@@ -70,7 +70,8 @@ if ($env:ANDROID_HOME) {
 #     files to the newest installed match, kept in the cache the POSIX shells share (shell/shared/node.sh), taken
 #     from it while it is newer than nvm's aliases and versions, made again otherwise; none when nvm's default is not
 #     installed (never the newest instead). A person's shell says in one line, on stderr, what is missing.
-# The chosen bin goes first on the PATH, NVM_BIN names it, and no other node folder of nvm's stays on the PATH. Every
+# The chosen bin goes first on the PATH, NVM_BIN names it, and no other node folder of nvm's stays on the PATH but the
+# default's, kept LAST when another node is chosen (a command installed with the default is still found). Every
 # shell chooses at its start; a person's shell chooses again on each change of folder. On Windows, nvm-windows puts
 # its own node on the PATH.
 function global:Resolve-DotfilesNode([string]$Want) {   # a version or an alias: the installed bin folder, or nothing
@@ -125,7 +126,10 @@ function global:Update-DotfilesNode {
   if (-not $bin -or $bin -eq $global:DotfilesNodeBin) { return }
   $sep = [System.IO.Path]::PathSeparator
   $rest = @($env:PATH -split [regex]::Escape($sep) | Where-Object { $_ -and -not $_.StartsWith($nodes + [System.IO.Path]::DirectorySeparatorChar) })
-  $env:PATH = (@($bin) + $rest) -join $sep
+  $parts = @($bin) + $rest
+  # the default's folder LAST when another node is chosen: a command installed with the default is still found
+  if ($global:DotfilesNodeDefault -and $global:DotfilesNodeDefault -ne $bin) { $parts += $global:DotfilesNodeDefault }
+  $env:PATH = $parts -join $sep
   $env:NVM_BIN = $bin
   $global:DotfilesNodeBin = $bin
 }
