@@ -125,10 +125,12 @@ found_line() {
   fi
 }
 # usable <command>: it exists and can run. /usr/bin/cc, git, make and python3 are there on every Mac, but only as
-# doors to Apple's command line tools: without those tools they do nothing but ask to install them.
+# doors to Apple's command line tools: without those tools they do nothing but ask to install them. On another
+# system (the tests run this script on Linux too) they are the programs themselves.
+IS_MACOS=0; [[ "$(uname -s)" == Darwin ]] && IS_MACOS=1
 usable() {
   have $1 || return 1
-  if [[ "$(command -v $1)" == /usr/bin/(cc|gcc|clang|git|make|python3) ]] && ! xcode-select -p >/dev/null 2>&1; then return 1; fi
+  if (( IS_MACOS )) && [[ "$(command -v $1)" == /usr/bin/(cc|gcc|clang|git|make|python3) ]] && ! xcode-select -p >/dev/null 2>&1; then return 1; fi
   return 0
 }
 
