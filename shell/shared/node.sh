@@ -12,6 +12,8 @@
 #    node or stable the newest of all; lts/<name>, lts/* or another alias is followed through nvm's alias files.
 #    A person's shell does it again after each change of folder (zsh's chpwd, bash's prompt). A version that is not
 #    installed changes nothing and says one line in a person's shell, nothing in any other.
+# 3. FIRST ON THE PATH. Read a second time (zsh's interactive file does, after the PATH file), it puts nvm's node
+#    folder first again, so a node in Homebrew's or cargo's folder never answers in its place.
 # bun's folder goes on the PATH here too.
 
 # _dots_path_out <folder>: take a folder out of the PATH, wherever and however often it is there.
@@ -207,4 +209,10 @@ if [ -z "${_DOTS_NODE_READ:-}" ]; then
       *) PATH="$BUN_INSTALL/bin:$PATH"; export PATH ;;
     esac
   fi
+elif [ -n "${_DOTS_NODE_BIN:-}" ]; then
+  # Read again (zsh's interactive file reads this one a second time, AFTER the PATH file put other folders in
+  # front: Homebrew's, cargo's). A node of theirs must not answer in place of the folder's choice: nvm's node first.
+  _dots_path_out_nodes
+  PATH="$_DOTS_NODE_BIN${PATH:+:$PATH}"
+  export PATH
 fi
