@@ -16,7 +16,7 @@ if [ "$(type -t expect 2>/dev/null)" != function ]; then          # run alone: t
   _shells_alone=1
 fi
 
-CASE_EXPECT=63
+CASE_EXPECT=64
 
 # ---- the made-up home and its tools ----
 SH="$T/home-shells"; SB="$SH/fakebin"
@@ -213,6 +213,14 @@ n_left_bash() { p_bash 'PATH="$HOME/.nvm/versions/node/v24.9.0/bin:$PATH:$HOME/.
 n_child() { env -i HOME="$SH" PATH="$SH/.nvm/versions/node/v24.9.0/bin:$FP:$SH/.nvm/versions/node/v24.12.0/bin" ZDOTDIR="$SH/zdot" DOTFILES_NO_BREW=1 zsh -c 'print -rl -- $path | grep -c "/.nvm/versions/node/"; node' 2>/dev/null | tr '\n' ' '; }
 expect "N: entering a .nvmrc folder leaves ONE node folder on the PATH, whatever an earlier nvm use put there (zsh and bash)" '[ "$(n_left_zsh)" = "1 v24.12.0 " ] && [ "$(n_left_bash)" = "1 v24.12.0 " ]'
 expect "N: a shell started with node folders in its PATH (a parent's, nvm's) keeps ONE: its own folder's choice" '[ "$(n_child)" = "1 v26.0.0 " ]'
+
+# nvm's node stays FIRST. An interactive zsh places it in its first file; the PATH file, read after, puts other
+# folders in front (Homebrew's, cargo's). Where one of them holds a node of its own (a machine whose Homebrew has
+# one), that node must not answer in place of the folder's choice.
+printf '#!/bin/sh\necho v0.0.0-elsewhere\n' >"$SH/.cargo/bin/node"; chmod +x "$SH/.cargo/bin/node"
+n_first() { in_dir "$SH/app" env -i HOME="$SH" TERM=xterm PATH="$FP" DOTFILES_NO_BREW=1 ZDOTDIR="$SH/zdot" zsh -i -c node 2>/dev/null; p_zsh node 2>/dev/null; a_bash node 2>/dev/null; p_bash node 2>/dev/null; }
+expect "N: a node in a folder the PATH file puts in front does not answer in place of nvm's (an agent's zsh in a .nvmrc folder, a person's zsh, both bashes)" '[ "$(n_first | tr "\n" " ")" = "v24.12.0 v26.0.0 v26.0.0 v26.0.0 " ]'
+rm -f "$SH/.cargo/bin/node"
 
 # ---- C: a tool's cached start code follows the tool: moved, or replaced, whatever the file's date ----
 # The made-up zoxide's start code names the file that made it, as starship's real one does (its init holds its own
