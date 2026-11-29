@@ -191,7 +191,7 @@ p5_env15 zsh "$REPO/deps/dependencies-macos.zsh" >"$D15/mac.out" 2>&1; cp "$D15/
 rm -rf "$D15/home/.nvm/versions"; : >"$D15/nvm.log"
 p5_env15 /bin/bash "$REPO/deps/dependencies-debian.bash" >"$D15/deb.out" 2>&1
 expect "both POSIX scripts make the 26 the default and put the 24 beside it, never its default" 'has "^nvm install v26.13.1$" "$D15/nvm-mac.log" && has "^nvm alias default v26.13.1$" "$D15/nvm-mac.log" && has "^nvm install v24.22.3$" "$D15/nvm-mac.log" && ! has "alias default v24" "$D15/nvm-mac.log" && has "^nvm install v24.22.3$" "$D15/nvm.log" && ! has "alias default v24" "$D15/nvm.log" && has "installed: node 24" "$D15/deb.out"'
-cp "$D15/home/.nvm/nvm.sh" "$D13/home/.nvm/nvm.sh"; sed -i '' "s#$D15/nvm.log#$D13/calls.log#" "$D13/home/.nvm/nvm.sh"
+sed "s#$D15/nvm.log#$D13/calls.log#" "$D15/home/.nvm/nvm.sh" >"$D13/home/.nvm/nvm.sh"     # a new file: GNU sed has no -i ''
 p5_dots update --dry-run >"$D13/dry-two.out" 2>&1
 expect "dots update installs each pinned node that is not there, the default and the one beside it" 'has "nvm install v26.13.1" "$D13/dry-two.out" && has "nvm install v24.22.3" "$D13/dry-two.out" && ! has "alias default v24" "$D13/dry-two.out"'
 mkdir -p "$D13/proj/sub" "$D13/home/.nvm/versions/node/v26.13.1/bin"; echo 24 >"$D13/proj/.nvmrc"
@@ -266,7 +266,8 @@ printf '#!/bin/sh\necho 10.06.0\n' >"$D19/hand/gs"; printf '#!/bin/sh\necho 10.0
 printf 'ghostscript\teditor\tgs>=10.08.0|gswin64c\tbrew:ghostscript\tapt:ghostscript\tscoop:ghostscript\t-\trequired\ta test row\n' >"$D19/list.tsv"
 env -i HOME="$D19/home" PATH="$D19/hand:$D19/prefix/bin:$BARE" HOMEBREW_PREFIX="$D19/prefix" DEPS_TEST=1 DEPS_NO_BREW=1 DEPS_LIST="$D19/list.tsv" zsh "$REPO/deps/dependencies-macos.zsh" --check >"$D19/mac.out" 2>&1
 expect "--check says which gs answers and its version, and names a gs before Homebrew's with the command to move it aside by hand" 'has "^OLD       ghostscript  10\.06\.0, 10\.08\.0 or later wanted" "$D19/mac.out" && has "^SHADOW    gs: $D19/hand/gs .*before Homebrew.s" "$D19/mac.out" && has "mv $D19/hand/gs $D19/hand/gs\.before-homebrew" "$D19/mac.out"'
-env -i HOME="$D19/home" PATH="$D19/hand:$D19/prefix/bin:$BARE" HOMEBREW_PREFIX="$D19/prefix" DOTS_OS=macos /bin/bash "$REPO/bin/dots" doctor >"$D19/doctor.out" 2>&1
+# dots doctor runs the dependency check itself: it gets the same made-up list and no real Homebrew, as --check above
+env -i HOME="$D19/home" PATH="$D19/hand:$D19/prefix/bin:$BARE" HOMEBREW_PREFIX="$D19/prefix" DEPS_TEST=1 DEPS_NO_BREW=1 DEPS_LIST="$D19/list.tsv" DOTS_OS=macos /bin/bash "$REPO/bin/dots" doctor >"$D19/doctor.out" 2>&1
 expect "dots doctor says which gs answers, its version, and the gs before Homebrew's with the command to move it aside" 'has "^gs     $D19/hand/gs answers: Ghostscript 10\.06\.0" "$D19/doctor.out" && has "^SHADOW .*$D19/hand/gs" "$D19/doctor.out" && has "mv $D19/hand/gs $D19/hand/gs\.before-homebrew" "$D19/doctor.out" && [ -x "$D19/hand/gs" ]'
 expect "dots doctor on macOS checks kitty's icon and changes nothing (install/kitty-icon --check)" 'has "kitty.s icon \(install/kitty-icon --check\): sh $REPO/install/kitty-icon --check$" "$D19/doctor.out" && [ ! -e "$D19/home/.config/kitty/kitty.app.icns" ]'
 printf 'ghostscript\teditor\tgs>=10.08.0|gswin64c\tbrew:ghostscript\tapt:ghostscript\tscoop:ghostscript\t-\trequired\ta test row\n' >"$D19/list-deb.tsv"
@@ -280,13 +281,13 @@ expect "after the 24 is installed beside it, both POSIX scripts go back to the d
 D20="$T/gs20"; mkdir -p "$D20/hand" "$D20/prefix/bin" "$D20/home"
 printf '#!/bin/sh\necho 10.06.0\n' >"$D20/hand/gs"; chmod +x "$D20/hand/gs"            # no gs in Homebrew's folder here
 env -i HOME="$D20/home" PATH="$D20/hand:$D20/prefix/bin:$BARE" HOMEBREW_PREFIX="$D20/prefix" DEPS_TEST=1 DEPS_NO_BREW=1 DEPS_LIST="$D19/list.tsv" zsh "$REPO/deps/dependencies-macos.zsh" --check >"$D20/mac.out" 2>&1
-env -i HOME="$D20/home" PATH="$D20/hand:$D20/prefix/bin:$BARE" HOMEBREW_PREFIX="$D20/prefix" DOTS_OS=macos /bin/bash "$REPO/bin/dots" doctor >"$D20/doctor.out" 2>&1
+env -i HOME="$D20/home" PATH="$D20/hand:$D20/prefix/bin:$BARE" HOMEBREW_PREFIX="$D20/prefix" DEPS_TEST=1 DEPS_NO_BREW=1 DEPS_LIST="$D19/list.tsv" DOTS_OS=macos /bin/bash "$REPO/bin/dots" doctor >"$D20/doctor.out" 2>&1
 expect "with no Homebrew copy installed, a SHADOW line says first: brew install, and prints no mv (both the check and doctor)" 'has "^SHADOW .*$D20/hand/gs.*first: brew install ghostscript" "$D20/mac.out" && ! grep "^SHADOW" "$D20/mac.out" | grep -q " mv " && has "^SHADOW .*$D20/hand/gs.*first: brew install ghostscript" "$D20/doctor.out" && ! grep "^SHADOW" "$D20/doctor.out" | grep -q " mv "'
 
 # ---- a folder named twice on the PATH gives one SHADOW line, not two ----
 env -i HOME="$D19/home" PATH="$D19/hand:$D19/hand:$D19/prefix/bin:$BARE" HOMEBREW_PREFIX="$D19/prefix" DEPS_TEST=1 DEPS_NO_BREW=1 DEPS_LIST="$D19/list.tsv" zsh "$REPO/deps/dependencies-macos.zsh" --check >"$D19/twice.out" 2>&1
-env -i HOME="$D19/home" PATH="$D19/hand:$D19/hand:$D19/prefix/bin:$BARE" HOMEBREW_PREFIX="$D19/prefix" DOTS_OS=macos /bin/bash "$REPO/bin/dots" doctor >"$D19/twice-doc.out" 2>&1
-expect "a folder named twice on the PATH gives one SHADOW line (the check and doctor)" '[ "$(grep -c "^SHADOW .*$D19/hand/gs" "$D19/twice.out")" = 1 ] && [ "$(grep -c "^SHADOW .*$D19/hand/gs" "$D19/twice-doc.out")" = 1 ]'
+env -i HOME="$D19/home" PATH="$D19/hand:$D19/hand:$D19/prefix/bin:$BARE" HOMEBREW_PREFIX="$D19/prefix" DEPS_TEST=1 DEPS_NO_BREW=1 DEPS_LIST="$D19/list.tsv" DOTS_OS=macos /bin/bash "$REPO/bin/dots" doctor >"$D19/twice-doc.out" 2>&1
+expect "a folder named twice on the PATH gives one SHADOW line (the check and doctor)" '[ "$(grep -c "^SHADOW .*$D19/hand/gs" "$D19/twice.out")" = 1 ] && [ "$(grep -c "^SHADOW gs: $D19/hand/gs" "$D19/twice-doc.out")" = 1 ]'
 
 # ---- the check reads the person's PATH, not its own: a fake brew's shellenv puts Homebrew's folder FIRST in the
 # script's own PATH, as the real one does; the hand-built gs before it on the person's PATH is still named ----
@@ -298,7 +299,7 @@ env -i HOME="$D21/home" PATH="$D21/hand:$D21/prefix/bin:$BARE" DEPS_TEST=1 DEPS_
 expect "with Homebrew's folder first in the script's own PATH, the check still names the gs before it on the person's PATH" 'has "^ok        ghostscript  10\.08\.0  \(brew\)" "$D21/mac.out" && has "^SHADOW    gs: $D21/hand/gs .*before Homebrew.s" "$D21/mac.out"'
 # ---- dots doctor writes no file of its own in the temporary folder ----
 mkdir -p "$D21/tmp"
-env -i HOME="$D21/home" PATH="$D21/hand:$D21/prefix/bin:$BARE" HOMEBREW_PREFIX="$D21/prefix" TMPDIR="$D21/tmp" DOTS_OS=macos /bin/bash "$REPO/bin/dots" doctor >"$D21/doctor.out" 2>&1
+env -i HOME="$D21/home" PATH="$D21/hand:$D21/prefix/bin:$BARE" HOMEBREW_PREFIX="$D21/prefix" TMPDIR="$D21/tmp" DEPS_TEST=1 DEPS_BREW="$D21/prefix/bin/brew" DEPS_LIST="$D19/list.tsv" DOTS_OS=macos /bin/bash "$REPO/bin/dots" doctor >"$D21/doctor.out" 2>&1
 expect "dots doctor writes no file of its own in the temporary folder (no guessable name; .NET's own folder, when pwsh runs, is not dots's)" '[ -z "$(ls -A "$D21/tmp" | grep -v "^\.dotnet$")" ] && has "^SHADOW .*$D21/hand/gs" "$D21/doctor.out"'
 
 # ---- npm's rows are checked and installed under nvm's DEFAULT node, whatever folder the scripts run from: a
