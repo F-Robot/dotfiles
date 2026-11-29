@@ -1,9 +1,13 @@
-# shell/zsh/zshenv: read by EVERY zsh, also the ones that run a script. Kept small on purpose: only what a
-# script needs to find the tools (Rust's, and node), and, for an agent, a person's exports taken away
-# (shell/shared/agent.sh). The home's ~/.zshenv is a one-line stub that reads this file.
+# shell/zsh/zshenv: read by EVERY zsh, also the ones that run a script or one command (a scheduled job, an ssh
+# command), which read no other file. So it gives what bash's root file gives a script: the environment, the PATH
+# (the home's own bin folder, cargo's, Homebrew's) and node; and, for an agent, a person's exports taken away
+# (shell/shared/agent.sh). Nothing here changes how a command behaves: that is a person's, in zshrc. The home's
+# ~/.zshenv is a one-line stub that reads this file.
+
+DOTFILES_SHELL=zsh
+typeset -gU PATH path                     # no folder twice, however many shells deep
 
 source "${${(%):-%x}:A:h:h}/shared/agent.sh"
-if [[ -f "$HOME/.cargo/env" ]]; then
-  source "$HOME/.cargo/env"
-fi
+source "${${(%):-%x}:A:h:h}/shared/env.sh"
+source "${${(%):-%x}:A:h:h}/shared/path.sh"
 source "${${(%):-%x}:A:h:h}/shared/node.sh"

@@ -10,9 +10,10 @@
 #    instead, read the way nvm reads it (comments and key=value lines left out; one version line) and matched
 #    against the INSTALLED versions only: N, N.M or N.M.P takes the newest installed that is it or starts with it;
 #    node or stable the newest of all; lts/<name>, lts/* or another alias is followed through nvm's alias files.
-#    A person's shell does it again after each change of folder (zsh's chpwd, bash's prompt). A version that is not
-#    installed changes nothing and says one line in a person's shell, nothing in any other.
-# 3. FIRST ON THE PATH. Read a second time (zsh's interactive file does, after the PATH file), it puts nvm's node
+#    After each change of folder it is done again: in every zsh (its chpwd hook), a script's too; in bash at the
+#    next prompt, so in an interactive bash only (a bash script keeps the node it started with). A version that is
+#    not installed changes nothing and says one line in a person's shell, nothing in any other.
+# 3. FIRST ON THE PATH. Read a second time (zsh's two files both read it, each after the PATH file), it puts nvm's node
 #    folder first again, so a node in Homebrew's or cargo's folder never answers in its place.
 # bun's folder goes on the PATH here too.
 
@@ -189,16 +190,16 @@ if [ -z "${_DOTS_NODE_READ:-}" ]; then
     export NVM_DIR
     _DOTS_NODE_PWD="$PWD"
     _dots_node_follow
-    # A person's shell follows each change of folder (an interactive shell gets the hook; it speaks for a person).
-    case $- in
-      *i*)
-        if [ -n "${ZSH_VERSION:-}" ]; then
-          autoload -Uz add-zsh-hook && add-zsh-hook chpwd _dots_node_hook
-        else
-          PROMPT_COMMAND="${PROMPT_COMMAND:+$PROMPT_COMMAND; }_dots_node_hook"
-        fi
-        ;;
-    esac
+    # Node follows each change of folder. In zsh every shell does, a script's too (its chpwd hook): a command that
+    # goes into a .nvmrc folder runs that folder's node. bash has no such hook: it follows at its next prompt, so
+    # only an interactive bash does (a bash script keeps the node it started with: start it in the folder).
+    if [ -n "${ZSH_VERSION:-}" ]; then
+      autoload -Uz add-zsh-hook && add-zsh-hook chpwd _dots_node_hook
+    else
+      case $- in
+        *i*) PROMPT_COMMAND="${PROMPT_COMMAND:+$PROMPT_COMMAND; }_dots_node_hook" ;;
+      esac
+    fi
     unset _nv_bin
   fi
   unset _nv_cache _nv_sh

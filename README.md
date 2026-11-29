@@ -29,7 +29,7 @@ person at a terminal only; the untracked `local.sh` comes last.
 
 | | zsh (`shell/zsh/zshrc`) | bash (`shell/bash/bashrc`) |
 |---|---|---|
-| every shell, a script's and an AI agent's too | `agent.sh`, `env.sh` (exports), `path.sh` (the PATH), `node.sh` (node and bun) | the same four |
+| every shell, a script's and an AI agent's too (zsh's `zshenv`: also a scheduled job, an ssh command) | `agent.sh`, `env.sh` (exports), `path.sh` (the PATH), `node.sh` (node and bun) | the same four |
 | a person only | `env-person.sh`, options, `keys.zsh`, `aliases.sh`, `git.sh`, `functions.sh`, `tools.sh` (the prompt, fzf), history, completion, `hooks.sh` (zoxide, direnv, atuin), the five plugins, one alias in zsh's own words | `env-person.sh`, options, `aliases.sh`, `git.sh`, `functions.sh`, `tools.sh`, completion, `hooks.sh`, history, three short aliases bash always had |
 | last | `local.sh` | `local.sh` |
 
@@ -72,7 +72,9 @@ first time `nvm` is typed.
 - **A folder's `.nvmrc`:** in the folder a shell starts in, or any folder above it, it chooses the node instead,
   read as nvm reads it (comments and `key=value` lines left out, one version line) and matched against the INSTALLED
   versions only: `24` takes the newest installed 24, `lts/<name>` and other aliases are followed, `node` takes the
-  newest of all. A person's shell chooses again at each change of folder. A version that is not installed changes
+  newest of all. zsh chooses again at each change of folder, in a person's shell and in a script or an ssh command
+  alike; bash does so at its next prompt, so a bash SCRIPT keeps the node of the folder it started in (start it in
+  the folder, or run `nvm use` after the `cd`). A version that is not installed changes
   nothing and says one line in a person's shell (`dotfiles: node 22 (…/.nvmrc) is not installed: nvm install 22`),
   nothing in an agent's.
 - Two nodes are pinned in `deps/list.tsv`: the active long-term line (26) as the default, and the newest of the 24
