@@ -21,7 +21,7 @@
 #   8. every case file under test/cases/ (one per piece of work) runs exactly the checks it declares.
 set -u
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
-EXPECT=60      # how many checks must run and pass: a check that vanishes is a failure
+EXPECT=61      # how many checks must run and pass: a check that vanishes is a failure
 KEEP=0; [ "${1:-}" = --keep ] && KEEP=1
 T="$(mktemp -d "${TMPDIR:-/tmp}/dotfiles-test.XXXXXX")"; T="$(cd "$T" && pwd -P)"
 H="$T/home"; mkdir -p "$H"
@@ -40,6 +40,13 @@ snapshot() {
      find . -type f | while IFS= read -r p; do printf 'F %s %s\n' "$p" "$(shasum -a 256 "$p" | cut -c1-64)"; done; } | LC_ALL=C sort)
 }
 aside_count() { find "$1" "$1/.config" -maxdepth 1 -name '*.before-dotfiles-*' 2>/dev/null | wc -l | tr -d ' '; }
+
+# ---- 0. a red says why: the check itself, and the last lines of each file of this run's folder that it reads ----
+# (A hosted run's log is all there is to read; a red that names only itself cannot be fixed from it.)
+printf 'a line the made-up red read\n' >"$T/why-self.txt"
+WHY_OUT="$( (expect "a made-up red" 'has "^never there" "$T/why-self.txt"') 2>&1 )"
+expect "a red says why: the check itself, and the last lines of each file under the test folder that it reads" \
+  'printf "%s\n" "$WHY_OUT" | grep -q "^TEST FAIL a made-up red" && printf "%s\n" "$WHY_OUT" | grep -qF "the check: has" && printf "%s\n" "$WHY_OUT" | grep -qF "| a line the made-up red read"'
 
 # ---- 1. every shell file parses ----
 n=0; e=0
