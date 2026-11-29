@@ -197,7 +197,7 @@ NODES
 }
 
 doctor() {
-  local f full="${1:-}" d n
+  local f full="${1:-}" d n copies
   # The dependency check of this system.
   case "$OS" in
     macos) step "the dependency check" /bin/zsh "$REPO/deps/dependencies-macos.zsh" --check ;;
@@ -247,10 +247,14 @@ doctor() {
 $(awk -F'\t' '!/^#/ && NF==9 && $4 ~ /^(brew|cask):/ {c=$3; sub(/\|.*/, "", c); sub(/>=.*/, "", c); if (c !~ /:/) print c, $4}' "$REPO/deps/list.tsv" | sort -u)
 ROWS
   fi
-  # A command found twice on the PATH: the first one wins, the second is never run.
+  # A command found twice on the PATH: the first one wins, the second is never run. A later copy that is the
+  # system's own (under /usr/bin or /bin, as macOS's python3 and git) is left out: no person can or should remove it.
   for f in $(printf '%s\n' "$PATH" | tr ':' '\n' | awk '!seen[$0]++' | while IFS= read -r p; do [ -d "$p" ] && ls "$p" 2>/dev/null; done | sort | uniq -d); do
     case "$f" in gs|nvim|uv|node|fzf|bat|fd|rg|lsd|starship|delta|lazygit|gitleaks|kitty|git|python3)
-      say "TWICE  $f is on the PATH more than once: $(type -ap "$f" | tr '\n' ' ')" ;;
+      copies="$(type -ap "$f" | awk '!seen[$0]++' | awk 'NR == 1 || !/^\/(usr\/)?bin\//')"
+      if [ "$(printf '%s\n' "$copies" | wc -l | tr -d ' ')" -gt 1 ]; then
+        say "TWICE  $f is on the PATH more than once: $(printf '%s\n' "$copies" | paste -sd ' ' -)"
+      fi ;;
     esac
   done
   # The editor's health, summed up: its warnings and errors counted, the whole saved in a file.
