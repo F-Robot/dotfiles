@@ -331,7 +331,7 @@ $def = [string](Get-Command -Name monioff -CommandType Function -ErrorAction Ign
 $safe = $def -match 'PostMessage' -and $def -notmatch 'pmset|xset' -and
   -not (Get-Command -Name pmset, xset -CommandType Application -ErrorAction Ignore)
 if (-not $IsWindows -and $PSVersionTable.PSVersion.Major -ge 6 -and $safe) {
-  try { monioff } catch { $e = $_.Exception; while ($e.InnerException) { $e = $e.InnerException }; $inner = $e.GetType().Name + ': ' + $e.Message }
+  try { monioff } catch { $e = $_.Exception; while ($e.InnerException) { $e = $e.InnerException }; $inner = $e.GetType().Name + ': ' + $e.Message + ' | ' + $e.StackTrace }
 }
 $t = 'DotfilesMonitor.User32' -as [type]
 [pscustomobject]@{
@@ -349,7 +349,9 @@ $t = 'DotfilesMonitor.User32' -as [type]
     $r.Result.Def | Should -Not -Match 'SendMessage'
     if (-not $IsWindows) {
       $r.Result.Params | Should -Be 'IntPtr,UInt32,IntPtr,IntPtr'
-      $r.Result.Inner | Should -Match '^DllNotFoundException: .*user32'
+      # The call stopped while the library was looked for: .NET's own "not found", or PowerShell's resolver failing
+      # first for a type made in memory (it has no folder to look in). Either way no library was loaded.
+      $r.Result.Inner | Should -Match '(?s)^DllNotFoundException: .*user32|ResolveUnmanagedDll.*PostMessage'
     }
   }
 }
