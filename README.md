@@ -103,9 +103,9 @@ first time `nvm` is typed.
   no `.git`).
 - **Aliases:** `..` `...` `....`; `week` (the ISO week), `stamp` (a time stamp for a file name), `myip` (asks a
   public service); `monioff` (every screen to sleep now, the machine still running; a key or the mouse wakes them:
-  pmset on macOS, X11's xset on Linux, Windows' own call in PowerShell); `ls` is lsd where it is installed (`ll`,
-  `la`, `lla`, `lt` for the tree); npm's short names (`ns` `ni` `nd` `nt` `nb` `ne`), and pm2's (`pg` `pl` `pd`
-  `pr`) where pm2 is installed.
+  pmset on macOS, X11's xset on Linux, Windows' own call in PowerShell on Windows); `ls` is lsd where it is
+  installed (`ll`, `la`, `lla`, `lt` for the tree); npm's short names (`ns` `ni` `nd` `nt` `nb` `ne`), and pm2's
+  (`pg` `pl` `pd` `pr`) where pm2 is installed.
 - **git's short names** (`shell/shared/git.sh`): `g` `ga` `gd` `gds` `gst` (status: `gs` is Ghostscript's)
   `gb` `gsw` `gswc` `grs` `gc` `gca` `gac` `gt` `gp` `gps` `gpl` `gf` `gfa` `gl` `glg` `gundo`, and `fbr` and `flog` to
   pick a branch or a commit with fzf. Inside git: `git lg`, `last`, `amend`, `undo`, `wip`, `who`.
