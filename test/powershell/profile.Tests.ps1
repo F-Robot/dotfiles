@@ -256,37 +256,81 @@ Describe 'the profile' {
 }
 
 # monioff: every screen to sleep at once. Stand-ins of pmset and xset write down what they were asked and touch no
-# screen; no PATH here holds the system's own pmset or xset, and the child runs monioff only after it has said that
-# the program it would run is the stand-in. Windows' own way is never run on Windows here; elsewhere its call goes to
-# user32.dll, which macOS and Linux do not have.
+# screen; no PATH here holds the system's own pmset or xset, and the child runs monioff only after the guard
+# (Test-MoSafe) has read monioff's own definition and found the stand-in's way in it. Windows' own way is never run on
+# Windows here; elsewhere its call goes to user32.dll, which macOS and Linux do not have.
 Describe 'monioff' {
   BeforeAll {
     $Mo = Join-Path ([System.IO.Path]::GetTempPath()) ('dotfiles-monioff-' + [guid]::NewGuid().ToString('N'))
     $MoPmset = Join-Path $Mo 'pmset-bin'
     $MoXset = Join-Path $Mo 'xset-bin'
+    $MoOutside = Join-Path $Mo 'outside-bin'
     $MoSystem = Join-Path $Mo 'system-bin'
-    if (-not $IsWindows) {
-      New-Item -ItemType Directory -Path $MoPmset, $MoXset, $MoSystem | Out-Null
+    $MoWin = Join-Path $Mo 'win-bin'
+    if ($IsWindows) {
+      # Programs named pmset and xset on a Windows PATH, for the order test: read, never run.
+      New-Item -ItemType Directory -Path $MoWin | Out-Null
+      Set-Content -LiteralPath (Join-Path $MoWin 'pmset.cmd') -Value '@exit /b 0'
+      Set-Content -LiteralPath (Join-Path $MoWin 'xset.cmd') -Value '@exit /b 0'
+    } else {
+      New-Item -ItemType Directory -Path $MoPmset, $MoXset, $MoOutside, $MoSystem | Out-Null
       Set-Content -LiteralPath (Join-Path $MoPmset 'pmset') -Value '#!/bin/sh', 'printf "pmset %s\n" "$*" >>"$HOME/monioff-got"'
       Set-Content -LiteralPath (Join-Path $MoXset 'xset') -Value '#!/bin/sh', 'printf "xset %s\n" "$*" >>"$HOME/monioff-got"'
-      & /bin/chmod 755 (Join-Path $MoPmset 'pmset') (Join-Path $MoXset 'xset')
+      # A second stand-in, never on a PATH: it stands for a program a definition names by its full path.
+      Set-Content -LiteralPath (Join-Path $MoOutside 'pmset') -Value '#!/bin/sh', 'printf "outside %s\n" "$*" >>"$HOME/monioff-outside"'
+      & /bin/chmod 755 (Join-Path $MoPmset 'pmset') (Join-Path $MoXset 'xset') (Join-Path $MoOutside 'pmset')
       # The system's own programs without pmset and xset: links to every program of /usr/bin and /bin but those two.
       & /bin/sh -c 'ln -s /usr/bin/* "$1"/ 2>/dev/null; for f in /bin/*; do [ -e "$1/${f##*/}" ] || ln -s "$f" "$1/"; done; rm -f "$1/pmset" "$1/xset"' sh $MoSystem
     }
     $MoNone = "${MoSystem}:/usr/sbin:/sbin"
-    # The probe: the program monioff would run, then monioff only if that program is the stand-in named.
-    $MoProbe = @'
-$p = (Get-Command -Name PROGRAM -CommandType Application -TotalCount 1 -ErrorAction Ignore).Source
+    # The guard, read by the child. Test-MoSafe <program> <stand-in> is true only when monioff is a function whose
+    # whole body is the repository's one line for that program (its bare name through Get-DotfilesProgram, then plain
+    # words) and that name resolves to the stand-in. A path, a second command or another way to start a program is
+    # refused before anything runs.
+    $MoGuard = @'
+function Test-MoSafe([string]$Program, [string]$StandIn) {
+  $f = Get-Command -Name monioff -CommandType Function -ErrorAction Ignore
+  if (-not $f) { return $false }
+  if ($f.Definition.Trim() -cnotmatch ('^& \(Get-DotfilesProgram ''' + $Program + '''\)\.Source( [a-z]+)+$')) { return $false }
+  [string](Get-DotfilesProgram $Program).Source -eq $StandIn
+}
+
+'@
+    # The probe: monioff only when the guard says its definition runs the stand-in named.
+    $MoProbe = $MoGuard + @'
 $ran = $false
-if ($p -eq 'STANDIN') { monioff; $ran = $true }
+if (Test-MoSafe 'PROGRAM' 'STANDIN') { monioff; $ran = $true }
 [pscustomobject]@{
   Made = [bool](Get-Command -Name monioff -CommandType Function -ErrorAction Ignore)
   Ran  = $ran
   Got  = "$(Get-Content -LiteralPath (Join-Path $HOME 'monioff-got') -Raw -ErrorAction Ignore)".Trim()
+  Xset = [string](Get-DotfilesProgram 'xset').Source
 }
 '@
   }
   AfterAll { Remove-Item -LiteralPath $Mo -Recurse -Force -ErrorAction Ignore }
+
+  It "the run guard refuses a definition that leaves the stand-in (a full path, a second command, a program found another way) and accepts the repository's own" -Skip:$IsWindows {
+    $probe = $MoGuard + @'
+$verdicts = foreach ($body in @(
+    "& 'OUTSIDE' displaysleepnow",
+    "& (Get-DotfilesProgram 'pmset').Source displaysleepnow; & 'OUTSIDE' displaysleepnow",
+    "& (Get-Command -Name pmset -CommandType Application).Source displaysleepnow",
+    "& (Get-DotfilesProgram 'pmset').Source displaysleepnow")) {
+  . ([scriptblock]::Create("function global:monioff {`n$body`n}"))
+  if (Test-MoSafe 'pmset' 'STANDIN') { 'run' } else { 'refused' }
+}
+[pscustomobject]@{
+  Verdicts = $verdicts -join ';'
+  Outside  = Test-Path -LiteralPath (Join-Path $HOME 'monioff-outside')
+}
+'@
+    $probe = $probe.Replace('OUTSIDE', (Join-Path $MoOutside 'pmset')).Replace('STANDIN', (Join-Path $MoPmset 'pmset'))
+    $r = Invoke-Child -Environment @{ DOTFILES_PERSON = '1'; PATH = "${MoPmset}:$MoNone" } -Probe $probe
+    $r.Errors | Should -BeNullOrEmpty
+    $r.Result.Verdicts | Should -Be 'refused;refused;refused;run'
+    $r.Result.Outside | Should -BeFalse
+  }
 
   It 'on macOS and Linux, where pmset is: asks pmset to put the screens to sleep now' -Skip:$IsWindows {
     $probe = $MoProbe.Replace('PROGRAM', 'pmset').Replace('STANDIN', (Join-Path $MoPmset 'pmset'))
@@ -305,6 +349,15 @@ if ($p -eq 'STANDIN') { monioff; $ran = $true }
     $r.Result.Got | Should -Be 'xset dpms force off'
   }
 
+  It "on macOS, where both pmset and xset are (XQuartz): pmset, whatever the PATH's order" -Skip:$IsWindows {
+    $probe = $MoProbe.Replace('PROGRAM', 'pmset').Replace('STANDIN', (Join-Path $MoPmset 'pmset'))
+    $r = Invoke-Child -Environment @{ DOTFILES_PERSON = '1'; PATH = "${MoXset}:${MoPmset}:$MoNone" } -Probe $probe
+    $r.Errors | Should -BeNullOrEmpty
+    $r.Result.Xset | Should -Be (Join-Path $MoXset 'xset')
+    $r.Result.Ran | Should -BeTrue
+    $r.Result.Got | Should -Be 'pmset displaysleepnow'
+  }
+
   It 'on macOS and Linux, where neither pmset nor xset is: the name is not made' -Skip:$IsWindows {
     $probe = '[pscustomobject]@{ Made = [bool](Get-Command -Name monioff -ErrorAction Ignore); Mkcd = [bool](Get-Command -Name mkcd -CommandType Function -ErrorAction Ignore) }'
     $r = Invoke-Child -Environment @{ DOTFILES_PERSON = '1'; PATH = $MoNone } -Probe $probe
@@ -317,6 +370,25 @@ if ($p -eq 'STANDIN') { monioff; $ran = $true }
     $probe = '[pscustomobject]@{ Made = [bool](Get-Command -Name monioff -ErrorAction Ignore) }'
     $r = Invoke-Child -Environment @{ CLAUDECODE = '1'; PATH = "${MoPmset}:$MoNone" } -Probe $probe
     $r.Result.Made | Should -BeFalse
+  }
+
+  It "on Windows, Windows' own way comes before a pmset or xset on the PATH (read, never run)" {
+    $probe = @'
+$DOTFILES_WINDOWS = $true
+. ([System.IO.Path]::Combine($env:DOTFILES, 'shell', 'powershell', 'functions.ps1'))
+[pscustomobject]@{
+  Pmset = [bool](Get-DotfilesProgram 'pmset')
+  Xset  = [bool](Get-DotfilesProgram 'xset')
+  Def   = [string](Get-Command -Name monioff -CommandType Function -ErrorAction Ignore).Definition
+}
+'@
+    $path = if ($IsWindows) { $MoWin + [System.IO.Path]::PathSeparator + $Bare } else { "${MoPmset}:${MoXset}:$MoNone" }
+    $r = Invoke-Child -Environment @{ DOTFILES_PERSON = '1'; PATH = $path } -Probe $probe
+    $r.Errors | Should -BeNullOrEmpty
+    $r.Result.Pmset | Should -BeTrue
+    $r.Result.Xset | Should -BeTrue
+    $r.Result.Def | Should -Match 'PostMessage'
+    $r.Result.Def | Should -Not -Match 'pmset|xset'
   }
 
   It "Windows' way: one WM_SYSCOMMAND SC_MONITORPOWER 2 to every top-level window, posted (never sent, so a window that does not answer cannot hang it)" {
