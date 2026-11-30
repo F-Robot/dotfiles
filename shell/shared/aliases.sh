@@ -24,6 +24,14 @@ if has_cmd pnpm; then
   alias px='pnpx'
 fi
 
+# monioff: every screen to sleep now; the machine keeps running, and a key or the mouse wakes them. Made where its
+# way is installed: macOS's pmset, else X11's xset (a Linux desktop on Xorg).
+if has_cmd pmset; then
+  alias monioff='pmset displaysleepnow'
+elif has_cmd xset; then
+  alias monioff='xset dpms force off'
+fi
+
 # lsd for ls
 if has_cmd lsd; then
   alias ls='lsd'

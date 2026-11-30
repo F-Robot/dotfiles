@@ -119,6 +119,24 @@ function global:gen-ssh-keygen-rsa([string]$Name, [string]$Comment) {
   & (Get-DotfilesProgram 'ssh-keygen').Source -t rsa -o -a 100 -b 4096 -f (Join-Path $keys $Name) -C $Comment
 }
 
+# monioff: every screen to sleep now; the machine keeps running, and a key or the mouse wakes them. Made only where
+# its way exists. Windows: its own way, with nothing to install: WM_SYSCOMMAND (0x0112) with SC_MONITORPOWER (0xF170)
+# and 2 (off) to every top-level window (HWND_BROADCAST, 0xFFFF), POSTED: it returns at once, so a window that does
+# not answer cannot hang the shell, as a sent message would. The type is made at the first call, so a start pays
+# nothing for it. macOS and Linux: the POSIX shells' programs, pmset, else X11's xset.
+if ($DOTFILES_WINDOWS) {
+  function global:monioff {
+    if (-not ('DotfilesMonitor.User32' -as [type])) {
+      Add-Type -Namespace DotfilesMonitor -Name User32 -MemberDefinition '[DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hWnd, uint Msg, IntPtr wParam, IntPtr lParam);'
+    }
+    [void][DotfilesMonitor.User32]::PostMessage([IntPtr]0xFFFF, 0x0112, [IntPtr]0xF170, [IntPtr]2)
+  }
+} elseif (Get-DotfilesProgram 'pmset') {
+  function global:monioff { & (Get-DotfilesProgram 'pmset').Source displaysleepnow }
+} elseif (Get-DotfilesProgram 'xset') {
+  function global:monioff { & (Get-DotfilesProgram 'xset').Source dpms force off }
+}
+
 # fbr: pick a branch (local or remote, the newest first) with fzf and switch to it.
 function global:fbr {
   if (-not (Get-DotfilesProgram 'fzf')) { Write-Error 'fbr: fzf is not installed'; return }
