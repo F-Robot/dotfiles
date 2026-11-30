@@ -254,3 +254,102 @@ Describe 'the profile' {
     }
   }
 }
+
+# monioff: every screen to sleep at once. Stand-ins of pmset and xset write down what they were asked and touch no
+# screen; no PATH here holds the system's own pmset or xset, and the child runs monioff only after it has said that
+# the program it would run is the stand-in. Windows' own way is never run on Windows here; elsewhere its call goes to
+# user32.dll, which macOS and Linux do not have.
+Describe 'monioff' {
+  BeforeAll {
+    $Mo = Join-Path ([System.IO.Path]::GetTempPath()) ('dotfiles-monioff-' + [guid]::NewGuid().ToString('N'))
+    $MoPmset = Join-Path $Mo 'pmset-bin'
+    $MoXset = Join-Path $Mo 'xset-bin'
+    $MoSystem = Join-Path $Mo 'system-bin'
+    if (-not $IsWindows) {
+      New-Item -ItemType Directory -Path $MoPmset, $MoXset, $MoSystem | Out-Null
+      Set-Content -LiteralPath (Join-Path $MoPmset 'pmset') -Value '#!/bin/sh', 'printf "pmset %s\n" "$*" >>"$HOME/monioff-got"'
+      Set-Content -LiteralPath (Join-Path $MoXset 'xset') -Value '#!/bin/sh', 'printf "xset %s\n" "$*" >>"$HOME/monioff-got"'
+      & /bin/chmod 755 (Join-Path $MoPmset 'pmset') (Join-Path $MoXset 'xset')
+      # The system's own programs without pmset and xset: links to every program of /usr/bin and /bin but those two.
+      & /bin/sh -c 'ln -s /usr/bin/* "$1"/ 2>/dev/null; for f in /bin/*; do [ -e "$1/${f##*/}" ] || ln -s "$f" "$1/"; done; rm -f "$1/pmset" "$1/xset"' sh $MoSystem
+    }
+    $MoNone = "${MoSystem}:/usr/sbin:/sbin"
+    # The probe: the program monioff would run, then monioff only if that program is the stand-in named.
+    $MoProbe = @'
+$p = (Get-Command -Name PROGRAM -CommandType Application -TotalCount 1 -ErrorAction Ignore).Source
+$ran = $false
+if ($p -eq 'STANDIN') { monioff; $ran = $true }
+[pscustomobject]@{
+  Made = [bool](Get-Command -Name monioff -CommandType Function -ErrorAction Ignore)
+  Ran  = $ran
+  Got  = "$(Get-Content -LiteralPath (Join-Path $HOME 'monioff-got') -Raw -ErrorAction Ignore)".Trim()
+}
+'@
+  }
+  AfterAll { Remove-Item -LiteralPath $Mo -Recurse -Force -ErrorAction Ignore }
+
+  It 'on macOS and Linux, where pmset is: asks pmset to put the screens to sleep now' -Skip:$IsWindows {
+    $probe = $MoProbe.Replace('PROGRAM', 'pmset').Replace('STANDIN', (Join-Path $MoPmset 'pmset'))
+    $r = Invoke-Child -Environment @{ DOTFILES_PERSON = '1'; PATH = "${MoPmset}:$MoNone" } -Probe $probe
+    $r.Errors | Should -BeNullOrEmpty
+    $r.Result.Ran | Should -BeTrue
+    $r.Result.Got | Should -Be 'pmset displaysleepnow'
+  }
+
+  It 'on macOS and Linux, where xset is and pmset is not: asks xset to force the screens off' -Skip:$IsWindows {
+    $probe = $MoProbe.Replace('PROGRAM', 'xset').Replace('STANDIN', (Join-Path $MoXset 'xset'))
+    $probe = $probe.Replace('$ran = $false', '$ran = $false; if (Get-Command -Name pmset -CommandType Application -ErrorAction Ignore) { throw "pmset is on this PATH" }')
+    $r = Invoke-Child -Environment @{ DOTFILES_PERSON = '1'; PATH = "${MoXset}:$MoNone" } -Probe $probe
+    $r.Errors | Should -BeNullOrEmpty
+    $r.Result.Ran | Should -BeTrue
+    $r.Result.Got | Should -Be 'xset dpms force off'
+  }
+
+  It 'on macOS and Linux, where neither pmset nor xset is: the name is not made' -Skip:$IsWindows {
+    $probe = '[pscustomobject]@{ Made = [bool](Get-Command -Name monioff -ErrorAction Ignore); Mkcd = [bool](Get-Command -Name mkcd -CommandType Function -ErrorAction Ignore) }'
+    $r = Invoke-Child -Environment @{ DOTFILES_PERSON = '1'; PATH = $MoNone } -Probe $probe
+    $r.Errors | Should -BeNullOrEmpty
+    $r.Result.Mkcd | Should -BeTrue
+    $r.Result.Made | Should -BeFalse
+  }
+
+  It "a program's session (an agent's) has no monioff, even where pmset is" -Skip:$IsWindows {
+    $probe = '[pscustomobject]@{ Made = [bool](Get-Command -Name monioff -ErrorAction Ignore) }'
+    $r = Invoke-Child -Environment @{ CLAUDECODE = '1'; PATH = "${MoPmset}:$MoNone" } -Probe $probe
+    $r.Result.Made | Should -BeFalse
+  }
+
+  It "Windows' way: one WM_SYSCOMMAND SC_MONITORPOWER 2 to every top-level window, posted (never sent, so a window that does not answer cannot hang it)" {
+    # On Windows the name is read and never run. Elsewhere the Windows way is read with $DOTFILES_WINDOWS set and run:
+    # its type compiles and its call reaches user32.dll, which this system does not have, so no screen is touched.
+    $probe = @'
+$DOTFILES_WINDOWS = $true
+. ([System.IO.Path]::Combine($env:DOTFILES, 'shell', 'powershell', 'functions.ps1'))
+$inner = ''
+$def = [string](Get-Command -Name monioff -CommandType Function -ErrorAction Ignore).Definition
+# Run only Windows' own way, and only where it cannot reach a screen: no pmset or xset on this PATH, no user32.dll.
+$safe = $def -match 'PostMessage' -and $def -notmatch 'pmset|xset' -and
+  -not (Get-Command -Name pmset, xset -CommandType Application -ErrorAction Ignore)
+if (-not $IsWindows -and $PSVersionTable.PSVersion.Major -ge 6 -and $safe) {
+  try { monioff } catch { $e = $_.Exception; while ($e.InnerException) { $e = $e.InnerException }; $inner = $e.GetType().Name + ': ' + $e.Message }
+}
+$t = 'DotfilesMonitor.User32' -as [type]
+[pscustomobject]@{
+  Def    = $def
+  Params = if ($t) { @($t.GetMethod('PostMessage').GetParameters().ParameterType.Name) -join ',' } else { '' }
+  Inner  = $inner
+}
+'@
+    $environment = @{ DOTFILES_PERSON = '1' }
+    if (-not $IsWindows) { $environment['PATH'] = $MoNone }
+    $r = Invoke-Child -Environment $environment -Probe $probe
+    $r.Errors | Should -BeNullOrEmpty
+    $r.Result.Def | Should -Match 'PostMessage\(\[IntPtr\]0xFFFF, 0x0112, \[IntPtr\]0xF170, \[IntPtr\]2\)'
+    $r.Result.Def | Should -Match 'DllImport\("user32\.dll"\)'
+    $r.Result.Def | Should -Not -Match 'SendMessage'
+    if (-not $IsWindows) {
+      $r.Result.Params | Should -Be 'IntPtr,UInt32,IntPtr,IntPtr'
+      $r.Result.Inner | Should -Match '^DllNotFoundException: .*user32'
+    }
+  }
+}
